@@ -1,0 +1,23 @@
+{
+  "incident_id": "main",
+  "title_contains": "Primary intrusion path",
+  "min_timeline_phases": 5,
+  "alert_ids": [],
+  "must_remain_separate": true,
+  "sample_phases": [
+    "defense_evasion",
+    "collection",
+    "command_and_control",
+    "execution",
+    "credential_access"
+  ],
+  "min_technique_count": 1,
+  "sample_technique_ids": [
+    "T1027",
+    "T1059.001",
+    "T1005",
+    "T1071",
+    "T1059",
+    "T1003.001"
+  ]
+}

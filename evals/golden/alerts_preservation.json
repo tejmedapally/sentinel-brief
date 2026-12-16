@@ -1,0 +1,44 @@
+{
+  "description": "All source alerts must be preserved unchanged (FR-009 / SC-002).",
+  "expected_alert_ids": [
+    "ALT-0001",
+    "ALT-0002",
+    "ALT-0003"
+  ],
+  "alerts": [
+    {
+      "alert_id": "ALT-0001",
+      "scenario_id": "SCN-2026-0611-002",
+      "name": "Multiple failed logons followed by success",
+      "severity": "high",
+      "related_event_ids": [
+        "EVT-0243",
+        "EVT-0244",
+        "EVT-0245",
+        "EVT-0246",
+        "EVT-0247",
+        "EVT-0248"
+      ]
+    },
+    {
+      "alert_id": "ALT-0002",
+      "scenario_id": "SCN-2026-0611-002",
+      "name": "Encoded PowerShell after anomalous remote logon",
+      "severity": "high",
+      "related_event_ids": [
+        "EVT-0248",
+        "EVT-0249",
+        "EVT-0250"
+      ]
+    },
+    {
+      "alert_id": "ALT-0003",
+      "scenario_id": "SCN-2026-0611-002",
+      "name": "Outbound connection to address seen in failed logons",
+      "severity": "medium",
+      "related_event_ids": [
+        "EVT-0251"
+      ]
+    }
+  ]
+}

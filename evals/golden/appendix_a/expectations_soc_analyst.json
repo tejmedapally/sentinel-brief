@@ -1,0 +1,22 @@
+{
+  "role": "soc_analyst",
+  "description": "Pass criteria for Appendix A as SOC analyst (FR-012a). Facts must match CISO; tone may be more operational.",
+  "global": {
+    "require_citations": true,
+    "min_citations": 1,
+    "forbid_invented_ids": true,
+    "require_non_empty_message": true
+  },
+  "by_question": {
+    "A1": { "panel_focus_any_of": ["timeline"], "must_include_any": ["phase", "Chronology", "Brief"] },
+    "A2": { "panel_focus_any_of": ["timeline"], "must_include_any": ["Initial access", "phase", "Chronology"] },
+    "A3": { "panel_focus_any_of": ["attack"], "must_include_any": ["T1", "ATT&CK", "panel"] },
+    "A4": { "panel_focus_any_of": ["blast_radius"], "must_include_any": ["account", "Blast"] },
+    "A5": { "panel_focus_any_of": ["blast_radius"], "must_include_any": ["host", "Blast"] },
+    "A6": { "panel_focus_any_of": ["timeline"], "must_include_any": ["exfil", "Exfiltration", "confirmed"] },
+    "A7": { "panel_focus_any_of": ["blast_radius"], "must_include_any": ["Blast", "host", "account"] },
+    "A8": { "panel_focus_any_of": ["gaps"], "must_include_any": ["gap", "Gaps", "confidence"] },
+    "A9": { "panel_focus_any_of": ["timeline"], "must_include_any": ["phase", "ATT&CK", "host"] },
+    "A10": { "panel_focus_any_of": ["blast_radius", "timeline"], "must_include_any": ["isolate", "reset", "2 hours"] }
+  }
+}

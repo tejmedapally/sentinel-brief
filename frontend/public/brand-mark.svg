@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Sentinel Brief">
+  <rect width="64" height="64" rx="14" fill="#0f1419"/>
+  <path
+    d="M32 10c-9.5 3.2-16 4.6-20 5.2v18.4c0 12.2 7.6 20.4 20 24.4 12.4-4 20-12.2 20-24.4V15.2c-4-.6-10.5-2-20-5.2z"
+    fill="none"
+    stroke="#3d8bfd"
+    stroke-width="2.6"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M26 18.5V45.2L40 32.8 26 18.5z"
+    fill="#3d8bfd"
+  />
+  <circle cx="44.5" cy="20.5" r="3.2" fill="#7eb6ff"/>
+</svg>

@@ -1,0 +1,22 @@
+{
+  "role": "ciso",
+  "description": "Pass criteria for Appendix A as CISO (FR-012a). Same facts as analyst; denser executive phrasing allowed.",
+  "global": {
+    "require_citations": true,
+    "min_citations": 1,
+    "forbid_invented_ids": true,
+    "require_non_empty_message": true
+  },
+  "by_question": {
+    "A1": { "panel_focus_any_of": ["timeline"], "must_include_any": ["phase", "Chronology", "Brief"] },
+    "A2": { "panel_focus_any_of": ["timeline"], "must_include_any": ["Initial access", "phase", "Chronology"] },
+    "A3": { "panel_focus_any_of": ["attack"], "must_include_any": ["T1", "ATT&CK", "panel"] },
+    "A4": { "panel_focus_any_of": ["blast_radius"], "must_include_any": ["blast radius", "account", "host"] },
+    "A5": { "panel_focus_any_of": ["blast_radius"], "must_include_any": ["blast radius", "host"] },
+    "A6": { "panel_focus_any_of": ["timeline"], "must_include_any": ["exfil", "Exfiltration", "confirmed"] },
+    "A7": { "panel_focus_any_of": ["blast_radius"], "must_include_any": ["blast radius", "host", "account"] },
+    "A8": { "panel_focus_any_of": ["gaps"], "must_include_any": ["Confidence", "gap", "Gaps"] },
+    "A9": { "panel_focus_any_of": ["timeline"], "must_include_any": ["phase", "ATT&CK", "host"] },
+    "A10": { "panel_focus_any_of": ["blast_radius", "timeline"], "must_include_any": ["isolate", "reset", "2 hours"] }
+  }
+}

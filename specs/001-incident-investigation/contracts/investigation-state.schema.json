@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sentinel-brief.local/schemas/investigation-state.json",
+  "title": "InvestigationState",
+  "type": "object",
+  "required": [
+    "investigation_id",
+    "window_start",
+    "window_end",
+    "context_pad_minutes",
+    "query_start",
+    "query_end",
+    "evidence_hash",
+    "built_at",
+    "incidents",
+    "alerts",
+    "attack_catalogue_version"
+  ],
+  "properties": {
+    "investigation_id": { "type": "string" },
+    "window_start": { "type": "string", "format": "date-time" },
+    "window_end": { "type": "string", "format": "date-time" },
+    "context_pad_minutes": { "type": "integer", "minimum": 0 },
+    "query_start": { "type": "string", "format": "date-time" },
+    "query_end": { "type": "string", "format": "date-time" },
+    "evidence_hash": { "type": "string" },
+    "built_at": { "type": "string", "format": "date-time" },
+    "active_incident_id": { "type": ["string", "null"] },
+    "enrichment_notice": { "type": ["string", "null"] },
+    "attack_catalogue_version": { "type": "string" },
+    "alerts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["alert_id", "name", "severity", "related_event_ids"],
+        "properties": {
+          "alert_id": { "type": "string" },
+          "name": { "type": "string" },
+          "severity": { "type": "string" },
+          "related_event_ids": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "scenario_id": { "type": "string" },
+          "timestamp": { "type": "string" },
+          "source_system": { "type": "string" },
+          "in_context_pad": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "incidents": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "incident_id",
+          "title",
+          "severity_rank",
+          "findings",
+          "timeline",
+          "blast_radius",
+          "gaps"
+        ],
+        "properties": {
+          "incident_id": { "type": "string" },
+          "title": { "type": "string" },
+          "severity_rank": { "type": "integer" },
+          "summary": { "type": "string" },
+          "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
+          "timeline": { "type": "array", "items": { "$ref": "#/$defs/timeline_entry" } },
+          "blast_radius": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/blast_item" }
+          },
+          "gaps": { "type": "array", "items": { "$ref": "#/$defs/gap" } }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "citation": {
+      "type": "object",
+      "required": ["ref_type", "ref_id", "timestamp"],
+      "properties": {
+        "ref_type": { "type": "string", "enum": ["event", "alert"] },
+        "ref_id": { "type": "string" },
+        "source_type": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "in_context_pad": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "finding": {
+      "type": "object",
+      "required": [
+        "finding_id",
+        "title",
+        "origin",
+        "confidence",
+        "confidence_reason",
+        "citations"
+      ],
+      "properties": {
+        "finding_id": { "type": "string" },
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "origin": {
+          "type": "string",
+          "enum": ["source_system", "investigation", "both"]
+        },
+        "confidence": {
+          "type": "string",
+          "enum": ["confirmed", "likely", "possible"]
+        },
+        "confidence_reason": { "type": "string" },
+        "citations": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/citation" }
+        },
+        "attack_techniques": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["technique_id", "name", "evidencing"],
+            "properties": {
+              "technique_id": { "type": "string" },
+              "name": { "type": "string" },
+              "evidencing": {
+                "type": "string",
+                "enum": ["direct", "inferred"]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "timeline_entry": {
+      "type": "object",
+      "required": ["order", "phase", "summary", "citations"],
+      "properties": {
+        "order": { "type": "integer" },
+        "phase": { "type": "string" },
+        "summary": { "type": "string" },
+        "executive_summary": { "type": "string" },
+        "citations": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/citation" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "blast_item": {
+      "type": "object",
+      "required": ["kind", "value", "citations"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["host", "account"] },
+        "value": { "type": "string" },
+        "citations": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/citation" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "gap": {
+      "type": "object",
+      "required": ["gap_id", "description", "enrichment_attempted", "enrichment_outcome"],
+      "properties": {
+        "gap_id": { "type": "string" },
+        "description": { "type": "string" },
+        "enrichment_attempted": { "type": "boolean" },
+        "enrichment_outcome": {
+          "type": "string",
+          "enum": ["filled", "empty", "error", "not_run"]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

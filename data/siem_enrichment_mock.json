@@ -1,0 +1,53 @@
+﻿{
+  "description": "Mock SIEM enrichment keyed by gap_id (and optional host). Hit + empty fixtures for US6 / FR-015. Live path reads this file only — never evals/golden.",
+  "version": "1.0.0",
+  "enrichments": [
+    {
+      "gap_id": "GAP-EXFIL-EGRESS",
+      "hosts": [],
+      "notice": "Additional network egress telemetry was pulled to clarify possible exfiltration.",
+      "events": [
+        {
+          "event_id": "ENR-EVT-0001",
+          "source_type": "network",
+          "timestamp": "2026-06-11T18:42:11.000000Z",
+          "event_name": "network_connection",
+          "src_ip": "10.0.4.55",
+          "dst_ip": "198.51.100.88",
+          "dst_port": 443,
+          "protocol": "TCP",
+          "bytes_sent": 5242880,
+          "bytes_recv": 8192,
+          "action": "allowed",
+          "firewall_rule": "ALLOW-OUT-HTTPS",
+          "host": "WKSTN-CJOHNSON",
+          "username": "cjohnson"
+        }
+      ]
+    },
+    {
+      "gap_id": "GAP-NO-EMAIL",
+      "hosts": [],
+      "notice": "No email-channel telemetry is available in the SIEM enrichment store for this window.",
+      "events": []
+    },
+    {
+      "gap_id": "GAP-NO-ENDPOINT",
+      "hosts": [],
+      "notice": "No additional endpoint telemetry was returned for this gap.",
+      "events": []
+    },
+    {
+      "gap_id": "GAP-C2-NETWORK",
+      "hosts": [],
+      "notice": "No supplementary C2 network events were found for this gap.",
+      "events": []
+    },
+    {
+      "gap_id": "GAP-EXFIL-EGRESS",
+      "hosts": ["NO-SUCH-HOST"],
+      "notice": "Host-scoped enrichment returned no matching egress events.",
+      "events": []
+    }
+  ]
+}

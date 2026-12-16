@@ -1,0 +1,109 @@
+:host {
+  display: block;
+  height: 100%;
+  overflow: auto;
+  font-family: var(--sb-font-body);
+  color: var(--sb-color-text);
+  background:
+    radial-gradient(ellipse at 20% 0%, color-mix(in srgb, var(--sb-color-accent) 18%, transparent), transparent 55%),
+    linear-gradient(160deg, #0b1016 0%, var(--sb-color-bg) 45%, #121a24 100%);
+}
+
+.login {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: var(--sb-space-3);
+}
+
+.login__panel {
+  width: min(24rem, 100%);
+  padding: calc(var(--sb-space-3) * 1.5);
+  background: color-mix(in srgb, var(--sb-color-surface) 92%, black);
+  border: 1px solid color-mix(in srgb, var(--sb-color-text) 12%, transparent);
+  border-radius: var(--sb-radius);
+}
+
+.login__brand-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin: 0 0 var(--sb-space-3);
+}
+
+.login__mark {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.55rem;
+  flex: 0 0 auto;
+}
+
+.login__brand {
+  margin: 0;
+  font-family: var(--sb-font-display);
+  font-size: 0.85rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sb-color-accent);
+}
+
+h1 {
+  margin: 0;
+  font-family: var(--sb-font-display);
+  font-size: 1.75rem;
+  font-weight: 600;
+}
+
+.login__lede {
+  margin: var(--sb-space-2) 0 var(--sb-space-3);
+  color: color-mix(in srgb, var(--sb-color-text) 72%, transparent);
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.login__form {
+  display: grid;
+  gap: var(--sb-space-3);
+}
+
+.field {
+  display: grid;
+  gap: var(--sb-space-1);
+  font-size: 0.875rem;
+}
+
+.field input {
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--sb-radius);
+  border: 1px solid color-mix(in srgb, var(--sb-color-text) 18%, transparent);
+  background: color-mix(in srgb, var(--sb-color-bg) 80%, black);
+  color: var(--sb-color-text);
+  font: inherit;
+}
+
+.field input:focus {
+  outline: 2px solid color-mix(in srgb, var(--sb-color-accent) 70%, white);
+  outline-offset: 1px;
+}
+
+.login__error {
+  margin: 0;
+  color: #ff8f8f;
+  font-size: 0.875rem;
+}
+
+button[type='submit'] {
+  padding: 0.7rem 1rem;
+  border: 0;
+  border-radius: var(--sb-radius);
+  background: var(--sb-color-accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button[type='submit']:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}

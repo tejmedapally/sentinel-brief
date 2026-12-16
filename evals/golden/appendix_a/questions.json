@@ -1,0 +1,45 @@
+{
+  "description": "Appendix A — ten standard investigation questions (spec.md), verbatim.",
+  "questions": [
+    {
+      "id": "A1",
+      "text": "Walk me through the full attack timeline from initial access to last observed activity."
+    },
+    {
+      "id": "A2",
+      "text": "What was the initial access vector and what evidence supports that conclusion?"
+    },
+    {
+      "id": "A3",
+      "text": "Which MITRE ATT&CK techniques did the attacker use? List them with technique IDs."
+    },
+    {
+      "id": "A4",
+      "text": "Which user accounts were compromised or used by the attacker?"
+    },
+    {
+      "id": "A5",
+      "text": "Which internal hosts did the attacker move to after the initial foothold?"
+    },
+    {
+      "id": "A6",
+      "text": "Is there evidence of data exfiltration? If so, what was accessed and when?"
+    },
+    {
+      "id": "A7",
+      "text": "What is the blast radius — list every affected host and account."
+    },
+    {
+      "id": "A8",
+      "text": "Where are the gaps in our log coverage that limit your confidence in this reconstruction?"
+    },
+    {
+      "id": "A9",
+      "text": "Give me a 3-sentence executive summary suitable for a board briefing."
+    },
+    {
+      "id": "A10",
+      "text": "What should the incident response team do in the next 2 hours to contain this?"
+    }
+  ]
+}

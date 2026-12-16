@@ -1,0 +1,8 @@
+{
+  "catalogue": "enterprise-attack",
+  "version": "17.1-curated-demo",
+  "source": "bundled-techniques.json",
+  "stix_path": "techniques.json",
+  "refreshed_at": "2026-12-15T19:22:53.386567Z",
+  "technique_count": 16
+}

@@ -1,0 +1,207 @@
+openapi: 3.0.3
+info:
+  title: Sentinel Brief API
+  version: 0.1.0
+  description: Authenticated investigation API for feature 001-incident-investigation
+servers:
+  - url: /
+paths:
+  /auth/login:
+    post:
+      summary: Sign in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: JWT + user profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSession"
+        "401":
+          description: Invalid credentials
+  /auth/logout:
+    post:
+      summary: Sign out (client discards token; server may denylist if implemented)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Logged out }
+  /auth/me:
+    get:
+      summary: Current user
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+  /investigations/build:
+    post:
+      summary: Build or refresh investigation for a time window (correlate, auto-enrich gaps, cache)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                window_start:
+                  type: string
+                  format: date-time
+                  description: Focus window start; default = evidence collection_window_start
+                window_end:
+                  type: string
+                  format: date-time
+                  description: Focus window end; default = evidence collection_window_end
+                context_pad_minutes:
+                  type: integer
+                  minimum: 0
+                  default: 60
+                  description: >
+                    Minutes to expand before and after the focus window for ingest/correlation
+                    (clamped to collection bounds). 0 disables. Default 60.
+      responses:
+        "200":
+          description: Investigation ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvestigationState"
+        "202":
+          description: Build in progress (if async)
+        "400":
+          description: Invalid window (e.g. start after end)
+  /investigations/state:
+    get:
+      summary: Get cached investigation; optional incident_id to set active view
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: incident_id
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvestigationState"
+        "404":
+          description: Not built yet
+  /chat:
+    post:
+      summary: Ask a question against active incident (LangGraph narrate+verify)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message: { type: string }
+                incident_id: { type: string, description: Override active incident }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatResponse"
+        "409":
+          description: Investigation not ready
+        "422":
+          description: Verifier rejected uncited or invented claims
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    UserProfile:
+      type: object
+      required: [user_id, username, display_name, role]
+      properties:
+        user_id: { type: string }
+        username: { type: string }
+        display_name: { type: string }
+        role: { type: string, enum: [soc_analyst, ciso] }
+    AuthSession:
+      type: object
+      required: [access_token, token_type, user]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, enum: [bearer] }
+        user: { $ref: "#/components/schemas/UserProfile" }
+    Citation:
+      type: object
+      required: [ref_type, ref_id, timestamp]
+      properties:
+        ref_type: { type: string, enum: [event, alert] }
+        ref_id: { type: string }
+        source_type: { type: string }
+        timestamp: { type: string, format: date-time }
+    ChatResponse:
+      type: object
+      required: [message, incident_id, citations, role, template_id, template_version]
+      properties:
+        message: { type: string }
+        incident_id: { type: string }
+        citations:
+          type: array
+          items: { $ref: "#/components/schemas/Citation" }
+        panel_focus:
+          type: string
+          enum: [timeline, blast_radius, provenance, attack, gaps, null]
+        focus_target:
+          type: object
+          nullable: true
+          description: Deep-link a specific ATT&CK technique or blast host/account
+          properties:
+            kind:
+              type: string
+              enum: [technique, host, account]
+            id:
+              type: string
+          required: [kind, id]
+        enrichment_notice: { type: string, nullable: true }
+        role: { type: string, enum: [soc_analyst, ciso] }
+        template_id: { type: string }
+        template_version: { type: string }
+    InvestigationState:
+      type: object
+      description: See investigation-state.schema.json for full shape
+      required:
+        [
+          investigation_id,
+          window_start,
+          window_end,
+          context_pad_minutes,
+          query_start,
+          query_end,
+          incidents,
+          alerts,
+          attack_catalogue_version,
+        ]
+      properties:
+        investigation_id: { type: string }
+        window_start: { type: string, format: date-time }
+        window_end: { type: string, format: date-time }
+        context_pad_minutes: { type: integer, minimum: 0 }
+        query_start: { type: string, format: date-time }
+        query_end: { type: string, format: date-time }
+        active_incident_id: { type: string, nullable: true }
+        enrichment_notice: { type: string, nullable: true }
+        attack_catalogue_version: { type: string }
+        incidents: { type: array, items: { type: object } }
+        alerts: { type: array, items: { type: object } }

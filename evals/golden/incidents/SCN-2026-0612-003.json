@@ -1,0 +1,21 @@
+{
+  "incident_id": "SCN-2026-0612-003",
+  "title_contains": "Investigation-identified collection and egress",
+  "min_timeline_phases": 2,
+  "alert_ids": [],
+  "must_remain_separate": true,
+  "sample_phases": [
+    "collection",
+    "execution",
+    "other",
+    "initial_access",
+    "exfiltration"
+  ],
+  "min_technique_count": 1,
+  "sample_technique_ids": [
+    "T1005",
+    "T1059",
+    "T1078",
+    "T1567"
+  ]
+}

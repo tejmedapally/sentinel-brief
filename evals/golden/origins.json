@@ -1,0 +1,20 @@
+{
+  "description": "Expected finding-origin mixes per incident (FR-010).",
+  "by_incident": {
+    "main": {
+      "investigation": 11
+    },
+    "SCN-2026-0611-002": {
+      "source_system": 3,
+      "both": 5
+    },
+    "SCN-2026-0612-003": {
+      "investigation": 5
+    }
+  },
+  "rules": {
+    "SCN-2026-0611-002": "Must include source_system (alerted scenario).",
+    "SCN-2026-0612-003": "Investigation-only \u2014 origins are investigation (no source alerts).",
+    "main": "Primary path \u2014 investigation findings dominate."
+  }
+}

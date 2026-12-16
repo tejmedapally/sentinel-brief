@@ -1,0 +1,46 @@
+<main class="login">
+  <section class="login__panel" aria-labelledby="login-title">
+    <div class="login__brand-row">
+      <img
+        class="login__mark"
+        src="brand-mark.svg"
+        width="40"
+        height="40"
+        alt=""
+      />
+      <p class="login__brand">Sentinel Brief</p>
+    </div>
+    <h1 id="login-title">Sign in</h1>
+    <p class="login__lede">Use a seeded analyst or CISO account to open the investigation workspace.</p>
+
+    <form class="login__form" [formGroup]="form" (ngSubmit)="submit()">
+      <label class="field">
+        <span>Username</span>
+        <input
+          type="text"
+          formControlName="username"
+          autocomplete="username"
+          [attr.aria-invalid]="form.controls.username.touched && form.controls.username.invalid"
+        />
+      </label>
+
+      <label class="field">
+        <span>Password</span>
+        <input
+          type="password"
+          formControlName="password"
+          autocomplete="current-password"
+          [attr.aria-invalid]="form.controls.password.touched && form.controls.password.invalid"
+        />
+      </label>
+
+      @if (error()) {
+        <p class="login__error" role="alert">{{ error() }}</p>
+      }
+
+      <button type="submit" [disabled]="submitting()">
+        {{ submitting() ? 'Signing in…' : 'Sign in' }}
+      </button>
+    </form>
+  </section>
+</main>
