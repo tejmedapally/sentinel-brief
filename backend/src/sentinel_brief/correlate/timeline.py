@@ -1,6 +1,6 @@
 """Deterministic attack timeline builder (Constitution III / T021).
 
-Maps evidence events → ordered TimelineEntry phases with real citations only.
+Maps evidence events → time-ordered TimelineEntry ATT&CK tactics with real citations only.
 """
 
 from __future__ import annotations
@@ -21,18 +21,18 @@ from sentinel_brief.models import (
 _EVENT_PHASE: dict[str, TimelinePhase] = {
     "failed_logon": TimelinePhase.CREDENTIAL_ACCESS,
     "user_logon": TimelinePhase.INITIAL_ACCESS,
-    "user_logoff": TimelinePhase.OTHER,
+    "user_logoff": TimelinePhase.UNMAPPED,
     "process_create": TimelinePhase.EXECUTION,
     "process_access": TimelinePhase.CREDENTIAL_ACCESS,
     "service_create": TimelinePhase.PERSISTENCE,
-    "service_delete": TimelinePhase.CLEANUP,
+    "service_delete": TimelinePhase.DEFENSE_EVASION,
     "network_connection": TimelinePhase.COMMAND_AND_CONTROL,
     "file_download": TimelinePhase.COLLECTION,
     "file_upload": TimelinePhase.EXFILTRATION,
     "file_share": TimelinePhase.COLLECTION,
     "file_view": TimelinePhase.DISCOVERY,
     "file_create": TimelinePhase.EXECUTION,
-    "file_delete": TimelinePhase.CLEANUP,
+    "file_delete": TimelinePhase.DEFENSE_EVASION,
 }
 
 
@@ -115,8 +115,13 @@ def assign_phase(event: EvidenceEvent) -> TimelinePhase:
         return TimelinePhase.COLLECTION
     if name == "file_view":
         return TimelinePhase.DISCOVERY
+    if name in {"file_delete", "service_delete"}:
+        # Indicator removal / artifact cleanup maps to ATT&CK Defense Evasion.
+        return TimelinePhase.DEFENSE_EVASION
+    if name == "user_logoff":
+        return TimelinePhase.UNMAPPED
 
-    return _EVENT_PHASE.get(name, TimelinePhase.OTHER)
+    return _EVENT_PHASE.get(name, TimelinePhase.UNMAPPED)
 
 
 def _citation_for_event(event: EvidenceEvent) -> Citation:
@@ -142,6 +147,8 @@ def _citation_for_alert(alert: SourceAlert) -> Citation | None:
 
 
 _PHASE_EXEC_NOUN: dict[TimelinePhase, str] = {
+    TimelinePhase.RECONNAISSANCE: "reconnaissance",
+    TimelinePhase.RESOURCE_DEVELOPMENT: "resource development",
     TimelinePhase.INITIAL_ACCESS: "initial access",
     TimelinePhase.EXECUTION: "execution",
     TimelinePhase.PERSISTENCE: "persistence",
@@ -154,8 +161,7 @@ _PHASE_EXEC_NOUN: dict[TimelinePhase, str] = {
     TimelinePhase.EXFILTRATION: "exfiltration",
     TimelinePhase.COMMAND_AND_CONTROL: "command and control",
     TimelinePhase.IMPACT: "impact",
-    TimelinePhase.CLEANUP: "cleanup",
-    TimelinePhase.OTHER: "related activity",
+    TimelinePhase.UNMAPPED: "unmapped activity",
 }
 
 

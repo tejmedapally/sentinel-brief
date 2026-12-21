@@ -1,6 +1,6 @@
 # Data Flow Diagrams
 
-**Feature:** 001-incident-investigation · **Updated:** 2026-12-12 (user-selectable time window)
+**Feature:** 001-incident-investigation · **Updated:** 2026-12-16 (dual LangGraphs, citation resolver, 5-tab Brief stage, chat deep-links)
 
 These DFDs separate **continuous telemetry** (SIEM) from **investigation sessions** (Sentinel Brief). Chat never re-correlates the full pack on every message.
 
@@ -62,17 +62,12 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-  TRIG[Trigger] --> WIN[Resolve focus window]
-  WIN --> PAD[Apply context pad<br/>default ±60m · clamp]
-  PAD --> FILT[Filter events + alerts<br/>in query window · label pad]
-  FILT --> STRIP[Strip note · integrity check]
-  STRIP --> CORR[Deterministic correlate<br/>timeline · incidents · origins · blast radius]
-  CORR --> GAP{Coverage gaps?}
-  GAP -->|yes| ENR[MCP SIEM enrich]
-  ENR --> CORR
-  GAP -->|no| ATK[ATT&CK map from catalogue]
-  ATK --> STATE[(InvestigationState<br/>window_start · window_end · evidence_hash)]
-  STATE --> UI[Panels + chat]
+  TRIG[Trigger] --> ING[ingest_parse<br/>resolve focus ± pad · strip note · integrity]
+  ING --> CORR[correlate<br/>incidents · chronology · origins · blast · gaps]
+  CORR --> ATK[enrich_attack<br/>ATT&CK STIX catalogue + technique lookup]
+  ATK --> ENR[enrich_siem<br/>auto MCP enrichment if gaps exist]
+  ENR --> PERS[persist<br/>InvestigationState + evidence_hash + workflow_trace]
+  PERS --> UI[Five tabs + chat]
 ```
 
 | Trigger | Window used |
@@ -96,16 +91,21 @@ flowchart LR
 ```mermaid
 flowchart TB
   USER[Analyst / CISO] --> AUTH[AuthN / AuthZ]
-  AUTH --> UI[Angular SPA]
-  UI --> GET[GET InvestigationState<br/>active incident]
+  AUTH --> UI[Angular 22 SPA]
+  UI --> GET[GET /investigations/state<br/>active incident]
   GET --> CACHE[(Cached state)]
-  UI --> CHAT[POST chat]
-  CHAT --> PACK[Context packer<br/>incident slice + role template]
+  UI --> RES[POST /investigations/citations/resolve<br/>inline SIEM fields + floating overlay]
+  RES --> EV[(Loaded evidence)]
+  UI --> CHAT[POST /chat]
+  CHAT --> PACK[pack: active incident slice<br/>+ role template v1.1.3]
   PACK --> CACHE
-  PACK --> LLM[Bedrock narrate]
-  LLM --> VER[Citation verifier<br/>fail-closed]
-  VER --> UI
-  UI --> P[Timeline · blast radius · provenance · ATT&CK · gaps]
+  PACK --> AGENT[agent: Bedrock Claude Sonnet]
+  AGENT <-->|bounded ReAct<br/>max 4 rounds| TOOLS[tools: read-only MCP<br/>search_events · get_event<br/>list_alerts · lookup_attack_technique]
+  AGENT --> VER[verify: fail-closed structured + inline<br/>EVT / ALT / T-ID gate]
+  VER -->|retry ≤1 with feedback| AGENT
+  VER -->|valid| UI
+  VER -->|invalid after retry → HTTP 422| UI
+  UI --> P[Brief Chronology · Blast · Provenance · ATT&CK · Gaps]
   P --> CACHE
 ```
 
@@ -136,7 +136,8 @@ flowchart TB
 | Live SIEM store | Packaged JSON evidence |
 | Alert webhook / schedule | UI open · Refresh · time-window change |
 | Enrichment SIEM API | Mock fixture via MCP |
-| Durable InvestigationState store | **DynamoDB on-demand** (+ TTL cache); same shape as production |
+| Durable InvestigationState store | **DynamoDB on-demand** (+ TTL cache) in AWS; **DynamoDB Local** (`docker-compose.yml`, `DYNAMODB_ENDPOINT_URL=http://localhost:8001`) locally |
+| Chat narrator | **Amazon Bedrock** (`us.anthropic.claude-sonnet-4-6`) with bounded ReAct MCP tools |
 | Notify analyst | In-app enrichment notice (+ SNS in full prod) |
 | Job queue | Optional later — EventBridge → SQS → worker |
 

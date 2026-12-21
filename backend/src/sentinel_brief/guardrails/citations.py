@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
+import re
 from typing import Any
 
 from sentinel_brief.models import (
@@ -14,6 +15,10 @@ from sentinel_brief.models import (
     SourceAlert,
     SourceType,
 )
+
+_INLINE_EVENT_RE = re.compile(r"\bEVT-\d+\b")
+_INLINE_ALERT_RE = re.compile(r"\bALT-\d+\b")
+_INLINE_TECH_RE = re.compile(r"\bT\d{4}(?:\.\d{3})?\b")
 
 
 class CitationVerifyError(ValueError):
@@ -77,22 +82,73 @@ def _index_allowed(
     return index
 
 
+def _allowed_techniques(incident: Incident) -> set[str]:
+    """Return ATT&CK technique IDs mapped to this incident (plus parent IDs of mapped sub-techniques)."""
+    tids: set[str] = set()
+    for finding in incident.findings:
+        for tech in finding.attack_techniques:
+            tid = str(tech.technique_id).strip().upper()
+            if not tid:
+                continue
+            tids.add(tid)
+            if "." in tid:
+                tids.add(tid.split(".", 1)[0])
+    return tids
+
+
+def verify_message_references(
+    *,
+    incident: Incident,
+    allowed: dict[tuple[str, str], Citation],
+    message: str,
+) -> None:
+    """
+    Validate inline EVT-*, ALT-*, and T####(.###) IDs mentioned in message prose.
+    Fail closed if the assistant cites an event, alert, or ATT&CK technique not in the active incident.
+    """
+    if not message:
+        return
+
+    for eid in sorted(set(_INLINE_EVENT_RE.findall(message))):
+        if ("event", eid) not in allowed:
+            raise CitationVerifyError(
+                f"Unverified inline event reference {eid} in message is not in the active incident evidence"
+            )
+
+    for aid in sorted(set(_INLINE_ALERT_RE.findall(message))):
+        if ("alert", aid) not in allowed:
+            raise CitationVerifyError(
+                f"Unverified inline alert reference {aid} in message is not in the active incident evidence"
+            )
+
+    allowed_tids = _allowed_techniques(incident)
+    for tid in sorted(set(_INLINE_TECH_RE.findall(message))):
+        if tid not in allowed_tids:
+            raise CitationVerifyError(
+                f"Unverified ATT&CK technique {tid} in message is not mapped to the active incident"
+            )
+
+
 def verify_assistant_citations(
     *,
     state: InvestigationState,
     incident_id: str,
     raw_citations: Sequence[dict[str, Any]] | Sequence[Citation],
     require_non_empty: bool = True,
+    message: str | None = None,
 ) -> list[Citation]:
     """
-    Resolve and validate citations against the active incident.
-    Fail closed: any unknown ref_id raises CitationVerifyError.
+    Resolve and validate citations (and optional inline message IDs/T-IDs) against the active incident.
+    Fail closed: any unknown ref_id or unmapped T-ID raises CitationVerifyError.
     """
     incident = next((i for i in state.incidents if i.incident_id == incident_id), None)
     if incident is None:
         raise CitationVerifyError(f"Unknown incident_id: {incident_id}")
 
     allowed = _index_allowed(state, incident)
+    if message is not None:
+        verify_message_references(incident=incident, allowed=allowed, message=message)
+
     if require_non_empty and not raw_citations:
         # Allow empty only when the answer is explicitly non-factual; callers decide.
         # Default fail-closed for factual narrate path when context has citations available.

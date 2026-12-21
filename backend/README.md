@@ -1,6 +1,6 @@
 ﻿# Sentinel Brief — Backend
 
-Python FastAPI API (`sentinel_brief`).
+Python 3.12+ FastAPI API (`sentinel_brief`) with dual LangGraph workflows (`investigation_graph` for deterministic build/enrichment and `graph` for role-aware chat + fail-closed citation verification) and in-process MCP evidence tools.
 
 ## Seeded users (v1)
 
@@ -9,35 +9,53 @@ Python FastAPI API (`sentinel_brief`).
 | `analyst` | `soc_analyst` | `analyst123` |
 | `ciso`    | `ciso`        | `ciso123`    |
 
-Dev-only passwords. Change before any shared deploy.
+Dev-only passwords (Argon2-hashed on startup). Change before any shared deploy.
 
 ## Configuration
 
 Copy `backend/.env.example` to `backend/.env` and edit values.
 
 ```powershell
+# Start DynamoDB Local (Docker) from repo root
+docker compose up -d
+
 cd backend
 uv sync
 uv run uvicorn sentinel_brief.api.main:app --reload --port 8000
 ```
 
+Key environment variables:
+- `DYNAMODB_ENDPOINT_URL`: `http://localhost:8001` for local Docker DynamoDB; leave blank for managed AWS DynamoDB (`DDB_TABLE_APP`, `DDB_TABLE_INVESTIGATIONS`)
+- `BEDROCK_REGION` / `BEDROCK_MODEL_ID_NARRATE` / `BEDROCK_MODEL_ID_LIGHT`
+- `CONTEXT_PAD_MINUTES`: default `60`
+- `LANGSMITH_TRACING` / `LANGSMITH_API_KEY` / `LANGSMITH_PROJECT`
+
+## HTTP endpoints
+
+- `GET /health`
+- `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`
+- `POST /investigations/build`, `GET /investigations/state`, `POST /investigations/citations/resolve`
+- `POST /chat` (returns verified citations, `panel_focus`, optional `focus_target`, and `workflow_trace`)
+
+Full contract: `specs/001-incident-investigation/contracts/api-openapi.yaml`.
+
 ## Bedrock model pins
 
 Defaults (override via env):
 
-- `BEDROCK_MODEL_ID_NARRATE` = `anthropic.claude-sonnet-4-20250514-v1:0`
-- `BEDROCK_MODEL_ID_LIGHT` = `anthropic.claude-haiku-4-20250514-v1:0`
+- `BEDROCK_MODEL_ID_NARRATE` = `us.anthropic.claude-sonnet-4-6`
+- `BEDROCK_MODEL_ID_LIGHT` = `us.anthropic.claude-haiku-4-5-20251001-v1:0`
 
-Grant model access in the AWS Bedrock console for `BEDROCK_REGION` (default `us-east-1`) before using `CHAT_MODE=bedrock` / `auto` with credentials. See `infra/README.md`.
+Grant model access in the AWS Bedrock console for `BEDROCK_REGION` (default `us-east-1`) and configure AWS credentials (`~/.aws/credentials` or IAM role). See `infra/README.md`.
 
-## Golden evaluation gate
+## Tests & golden evaluation gate
 
 ```powershell
 cd backend
 uv sync
-$env:CHAT_MODE="offline"
-uv run python -m sentinel_brief.scripts.run_eval
-# or: uv run sentinel-brief-eval
+uv run pytest
+uv run sentinel-brief-eval                  # full gate (Bedrock)
+uv run sentinel-brief-eval --skip-appendix  # structural checks only
 ```
 
 See repo `evals/` and `specs/001-incident-investigation/quickstart.md`.

@@ -330,8 +330,6 @@ def main(argv: list[str] | None = None) -> int:
     root = (args.repo_root or _repo_root()).resolve()
     _ensure_backend_on_path(root)
 
-    # Force offline chat + evidence pack for deterministic gate
-    os.environ["CHAT_MODE"] = "offline"
     os.environ["EVIDENCE_PACK_PATH"] = str(
         (root / "data" / "siem_logs_with_scenarios.json").resolve()
     )
@@ -357,8 +355,7 @@ def main(argv: list[str] | None = None) -> int:
     # Build investigation
     from sentinel_brief.agents.graph import run_chat_with_trace
     from sentinel_brief.correlate.build import build_investigation_with_trace
-    from sentinel_brief.ingest.loader import load_evidence_pack
-    from sentinel_brief.ingest.strip import strip_notes
+    from sentinel_brief.ingest import load_evidence_pack, strip_notes
     from sentinel_brief.models import UserRole
 
     pack_path = root / "data" / "siem_logs_with_scenarios.json"
@@ -403,19 +400,26 @@ def main(argv: list[str] | None = None) -> int:
         f"nodes={inv_nodes}",
     )
 
-    # Spot-check chat graph steps (pack → retrieve → synthesise → verify)
-    sample = run_chat_with_trace(
-        state=state,
-        user_role=UserRole.SOC_ANALYST,
-        message="Which MITRE ATT&CK techniques did the attacker use? List them with technique IDs.",
-    )
-    chat_nodes = [s.get("node") for s in sample.workflow_trace]
-    expected_chat = ["pack", "retrieve", "synthesise", "verify"]
-    report.add(
-        "chat_graph",
-        chat_nodes == expected_chat,
-        f"nodes={chat_nodes}",
-    )
+    # Spot-check chat graph steps (pack → [retrieve*] → synthesise → verify)
+    if not args.skip_appendix:
+        sample = run_chat_with_trace(
+            state=state,
+            user_role=UserRole.SOC_ANALYST,
+            message="Which MITRE ATT&CK techniques did the attacker use? List them with technique IDs.",
+        )
+        chat_nodes = [s.get("node") for s in sample.workflow_trace]
+        chat_ok = (
+            bool(chat_nodes)
+            and chat_nodes[0] == "pack"
+            and chat_nodes[-1] == "verify"
+            and "synthesise" in chat_nodes
+            and set(chat_nodes).issubset({"pack", "retrieve", "synthesise", "verify"})
+        )
+        report.add(
+            "chat_graph",
+            chat_ok,
+            f"nodes={chat_nodes}",
+        )
 
     pack_event_ids = {e.event_id for e in pack.events}
     # Enrichment events are valid citation targets (retrieval=enrichment)

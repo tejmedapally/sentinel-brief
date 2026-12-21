@@ -9,7 +9,7 @@ Sentinel Brief needs durable user/session metadata and a short-lived `Investigat
 
 ## Decision
 
-Use **DynamoDB on-demand** tables (`DDB_TABLE_APP`, `DDB_TABLE_INVESTIGATIONS`) with TTL on investigation cache items. Local/dev may use `STORAGE_BACKEND=memory`.
+Use **DynamoDB on-demand** tables (`DDB_TABLE_APP`, `DDB_TABLE_INVESTIGATIONS`) with TTL on investigation cache items. Local/dev uses **DynamoDB Local** via Docker (`docker compose up -d`, `DYNAMODB_ENDPOINT_URL=http://localhost:8001`); AWS leaves `DYNAMODB_ENDPOINT_URL` blank to target managed Amazon DynamoDB.
 
 ## Consequences
 

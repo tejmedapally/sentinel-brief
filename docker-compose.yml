@@ -1,0 +1,14 @@
+services:
+  dynamodb-local:
+    image: amazon/dynamodb-local:latest
+    container_name: sentinel-brief-dynamodb
+    user: "0:0"
+    command: "-jar DynamoDBLocal.jar -sharedDb -dbPath /data"
+    ports:
+      - "8001:8000"
+    volumes:
+      - dynamodb_data:/data
+    restart: unless-stopped
+
+volumes:
+  dynamodb_data:

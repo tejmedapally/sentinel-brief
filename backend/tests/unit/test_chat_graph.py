@@ -1,0 +1,219 @@
+"""Unit tests for cyclic LangGraph chat: ReAct MCP tool loop, inline T-ID/ID gate, retry, and fail-closed errors."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from langchain_core.messages import AIMessage, ToolMessage
+
+from sentinel_brief.agents import graph as chat_graph
+from sentinel_brief.correlate.build import build_investigation
+from sentinel_brief.guardrails.citations import CitationVerifyError, verify_assistant_citations
+from sentinel_brief.models import UserRole
+
+
+def test_extract_message_text_handles_str_and_bedrock_blocks() -> None:
+    assert chat_graph._extract_message_text('{"message": "ok"}') == '{"message": "ok"}'
+    blocks = [
+        {"type": "text", "text": '{"message": "ok",'},
+        {"type": "text", "text": '"citations": []}'},
+    ]
+    assert chat_graph._extract_message_text(blocks) == '{"message": "ok",\n"citations": []}'
+
+
+def test_inline_message_reference_and_tid_verification() -> None:
+    state = build_investigation(user_id="unit-tid-check")
+    inc = state.incidents[0]
+    valid_cite = inc.timeline[0].citations[0]
+    valid_raw = [{"ref_type": valid_cite.ref_type.value, "ref_id": valid_cite.ref_id}]
+
+    # Valid event ID + mapped sub-technique T1059.001 + parent T1059 pass
+    verified = verify_assistant_citations(
+        state=state,
+        incident_id=inc.incident_id,
+        raw_citations=valid_raw,
+        message=f"PowerShell execution ({valid_cite.ref_id}) maps to T1059.001 under T1059.",
+    )
+    assert len(verified) == 1
+
+    # Wrong sub-technique T1059.003 fails closed
+    with pytest.raises(CitationVerifyError, match="T1059.003"):
+        verify_assistant_citations(
+            state=state,
+            incident_id=inc.incident_id,
+            raw_citations=valid_raw,
+            message=f"Activity ({valid_cite.ref_id}) mapped to T1059.003.",
+        )
+
+    # Invented inline EVT-9999 fails closed
+    with pytest.raises(CitationVerifyError, match="EVT-9999"):
+        verify_assistant_citations(
+            state=state,
+            incident_id=inc.incident_id,
+            raw_citations=valid_raw,
+            message="See EVT-9999 for lateral movement.",
+        )
+
+    # Invented inline ALT-9999 fails closed
+    with pytest.raises(CitationVerifyError, match="ALT-9999"):
+        verify_assistant_citations(
+            state=state,
+            incident_id=inc.incident_id,
+            raw_citations=valid_raw,
+            message="Triggered ALT-9999 on DC-01.",
+        )
+
+
+def test_react_multi_hop_tool_loop_executes_mcp_tools(monkeypatch) -> None:
+    state = build_investigation(user_id="unit-react-test")
+    inc = state.incidents[0]
+    valid_cite = inc.timeline[0].citations[0]
+    seen_messages: list[list] = []
+
+    turns = [
+        AIMessage(
+            content="",
+            tool_calls=[
+                {
+                    "id": "call-1",
+                    "name": "search_events",
+                    "args": {"username": "jdavis", "limit": 5},
+                }
+            ],
+        ),
+        AIMessage(
+            content="",
+            tool_calls=[
+                {
+                    "id": "call-2",
+                    "name": "lookup_attack_technique",
+                    "args": {"technique_id": "T1059.001"},
+                }
+            ],
+        ),
+        AIMessage(
+            content=json.dumps(
+                {
+                    "message": f"Account jdavis triggered T1059.001 ({valid_cite.ref_id}).",
+                    "citations": [
+                        {"ref_type": valid_cite.ref_type.value, "ref_id": valid_cite.ref_id}
+                    ],
+                    "panel_focus": "attack",
+                    "focus_target": {"kind": "technique", "id": "T1059.001"},
+                }
+            )
+        ),
+    ]
+
+    def _fake_bedrock(messages, *, bind_tools: bool = True):
+        seen_messages.append(list(messages))
+        return turns.pop(0)
+
+    monkeypatch.setattr(chat_graph, "_invoke_bedrock_turn", _fake_bedrock)
+    res = chat_graph.run_chat_with_trace(
+        state=state,
+        user_role=UserRole.SOC_ANALYST,
+        message="Which hosts did jdavis touch and what technique applies?",
+    )
+    assert len(seen_messages) == 3
+    tool_msgs = [m for m in seen_messages[-1] if isinstance(m, ToolMessage)]
+    assert len(tool_msgs) == 2
+    assert '"note"' not in tool_msgs[0].content
+    assert "PowerShell" in tool_msgs[1].content
+
+    retrieve_steps = [s for s in res.workflow_trace if s.get("node") == "retrieve"]
+    assert len(retrieve_steps) == 2
+    assert retrieve_steps[0]["tools"] == ["search_events"]
+    assert retrieve_steps[1]["tools"] == ["lookup_attack_technique"]
+    assert res.turn.focus_target is not None
+    assert res.turn.focus_target.id == "T1059.001"
+
+
+def test_verify_self_correction_retry_succeeds_on_second_attempt(monkeypatch) -> None:
+    state = build_investigation(user_id="unit-retry-ok")
+    inc = state.incidents[0]
+    valid_cite = inc.timeline[0].citations[0]
+    calls = 0
+
+    def _fake_bedrock(messages, *, bind_tools: bool = True):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return AIMessage(
+                content=json.dumps(
+                    {
+                        "message": f"Suspicious script ({valid_cite.ref_id}) mapped to T1059.003.",
+                        "citations": [
+                            {"ref_type": valid_cite.ref_type.value, "ref_id": valid_cite.ref_id}
+                        ],
+                        "panel_focus": "attack",
+                    }
+                )
+            )
+        assert "T1059.003" in str(messages[-1].content)
+        assert bind_tools is False
+        return AIMessage(
+            content=json.dumps(
+                {
+                    "message": f"Suspicious PowerShell ({valid_cite.ref_id}) mapped to T1059.001.",
+                    "citations": [
+                        {"ref_type": valid_cite.ref_type.value, "ref_id": valid_cite.ref_id}
+                    ],
+                    "panel_focus": "attack",
+                }
+            )
+        )
+
+    monkeypatch.setattr(chat_graph, "_invoke_bedrock_turn", _fake_bedrock)
+    res = chat_graph.run_chat_with_trace(
+        state=state,
+        user_role=UserRole.SOC_ANALYST,
+        message="What execution technique was used?",
+    )
+    assert calls == 2
+    assert "T1059.001" in res.turn.message
+    verify_steps = [s for s in res.workflow_trace if s.get("node") == "verify"]
+    assert len(verify_steps) == 2
+    assert verify_steps[0]["detail"].startswith("RETRY (1/1)")
+
+
+def test_verify_fails_closed_after_max_retries(monkeypatch) -> None:
+    state = build_investigation(user_id="unit-retry-fail")
+    calls = 0
+
+    def _always_bad(messages, *, bind_tools: bool = True):
+        nonlocal calls
+        calls += 1
+        return AIMessage(
+            content=json.dumps(
+                {
+                    "message": "Fabricated evidence EVT-9999.",
+                    "citations": [{"ref_type": "event", "ref_id": "EVT-9999"}],
+                    "panel_focus": "timeline",
+                }
+            )
+        )
+
+    monkeypatch.setattr(chat_graph, "_invoke_bedrock_turn", _always_bad)
+    with pytest.raises(CitationVerifyError, match="EVT-9999"):
+        chat_graph.run_chat_with_trace(
+            state=state,
+            user_role=UserRole.SOC_ANALYST,
+            message="What happened?",
+        )
+    assert calls == 2
+
+
+def test_bedrock_error_fails_loudly(monkeypatch) -> None:
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("simulated bedrock outage")
+
+    monkeypatch.setattr(chat_graph, "_invoke_bedrock_turn", _boom)
+    state = build_investigation(user_id="unit-bedrock-err")
+    with pytest.raises(CitationVerifyError, match="Bedrock narrate failed"):
+        chat_graph.run_chat_with_trace(
+            state=state,
+            user_role=UserRole.SOC_ANALYST,
+            message="What happened first?",
+        )

@@ -10,8 +10,7 @@ docker build -t sentinel-brief-api:local .
 # Optional run (maps web adapter port):
 docker run --rm -p 8080:8080 `
   -e JWT_SECRET=dev-only `
-  -e STORAGE_BACKEND=memory `
-  -e CHAT_MODE=offline `
+  -e DYNAMODB_ENDPOINT_URL=http://host.docker.internal:8001 `
   sentinel-brief-api:local
 ```
 
@@ -23,7 +22,7 @@ Dockerfile uses:
 
 Evidence packs / ATT&CK catalogue are env-path configured (`EVIDENCE_PACK_PATH`, `ATTACK_CATALOGUE_PATH`) — bake into the image or mount at deploy time.
 
-Alternate entry for API Gateway + Mangum: `sentinel_brief.api.lambda_handler` (if present).
+Alternate entry for API Gateway + Mangum: `sentinel_brief.lambda_handler:handler` (`backend/src/sentinel_brief/lambda_handler.py`).
 
 ## UI — S3 + CloudFront
 
@@ -38,10 +37,10 @@ Pinned model IDs live in `backend/src/sentinel_brief/config.py` / `.env.example`
 
 | Env | Default pin | Role |
 |-----|-------------|------|
-| `BEDROCK_MODEL_ID_NARRATE` | `anthropic.claude-sonnet-4-20250514-v1:0` | Synthesis |
-| `BEDROCK_MODEL_ID_LIGHT` | `anthropic.claude-haiku-4-20250514-v1:0` | Routine |
+| `BEDROCK_MODEL_ID_NARRATE` | `us.anthropic.claude-sonnet-4-6` | Synthesis |
+| `BEDROCK_MODEL_ID_LIGHT` | `us.anthropic.claude-haiku-4-5-20251001-v1:0` | Routine |
 
-Grant **model access** in the AWS Bedrock console for `BEDROCK_REGION` (default `us-east-1`) before enabling `CHAT_MODE=bedrock` or `auto` with credentials.
+Grant **model access** in the AWS Bedrock console for `BEDROCK_REGION` (default `us-east-1`) and attach Bedrock invoke permissions to the Lambda execution role.
 
 ## Related ADRs
 

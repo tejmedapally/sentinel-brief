@@ -21,21 +21,21 @@ class Settings(BaseSettings):
     aws_region: str = Field(default="us-east-1", alias="AWS_REGION")
     bedrock_region: str = Field(default="us-east-1", alias="BEDROCK_REGION")
     bedrock_model_id_narrate: str = Field(
-        # Synthesis / Appendix A narrative (Sonnet family). Pin; do not float to latest.
-        default="anthropic.claude-sonnet-4-20250514-v1:0",
+        # Synthesis / Appendix A narrative (Sonnet inference profile). Pin; do not float to latest.
+        default="us.anthropic.claude-sonnet-4-6",
         alias="BEDROCK_MODEL_ID_NARRATE",
     )
     bedrock_model_id_light: str = Field(
-        # Routine / short answers (Haiku family). Pin; do not float to latest.
-        default="anthropic.claude-haiku-4-20250514-v1:0",
+        # Routine / short answers (Haiku inference profile). Pin; do not float to latest.
+        default="us.anthropic.claude-haiku-4-5-20251001-v1:0",
         alias="BEDROCK_MODEL_ID_LIGHT",
     )
     # LangSmith
     langsmith_api_key: str = Field(default="", alias="LANGSMITH_API_KEY")
     langsmith_tracing: bool = Field(default=True, alias="LANGSMITH_TRACING")
     langsmith_project: str = Field(default="sentinel-brief", alias="LANGSMITH_PROJECT")
-    # Storage
-    storage_backend: str = Field(default="memory", alias="STORAGE_BACKEND")
+    # Storage (DynamoDB: set DYNAMODB_ENDPOINT_URL for local Docker, leave blank for AWS)
+    dynamodb_endpoint_url: str = Field(default="", alias="DYNAMODB_ENDPOINT_URL")
     ddb_table_app: str = Field(default="sentinel-brief-app", alias="DDB_TABLE_APP")
     ddb_table_investigations: str = Field(
         default="sentinel-brief-investigations",
@@ -56,8 +56,6 @@ class Settings(BaseSettings):
     )
     # Investigation defaults
     context_pad_minutes: int = Field(default=60, alias="CONTEXT_PAD_MINUTES")
-    # Chat: auto (Bedrock with offline fallback), bedrock, offline
-    chat_mode: str = Field(default="auto", alias="CHAT_MODE")
 
     def resolve_path(self, path_str: str) -> Path:
         path = Path(path_str)

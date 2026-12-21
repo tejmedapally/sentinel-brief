@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from sentinel_brief.ingest.loader import EvidencePack, load_default_pack
+from sentinel_brief.ingest import EvidencePack, load_default_pack
 
 
 @lru_cache

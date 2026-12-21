@@ -14,8 +14,7 @@ from sentinel_brief.correlate.build import (
     get_cached_api_dict,
 )
 from sentinel_brief.correlate.citations import resolve_citation, resolved_to_dict
-from sentinel_brief.models import Citation, CitationRefType
-from sentinel_brief.models.enums import SourceType
+from sentinel_brief.models import Citation, CitationRefType, SourceType
 
 router = APIRouter(prefix="/investigations", tags=["investigations"])
 

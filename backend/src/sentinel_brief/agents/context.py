@@ -19,15 +19,13 @@ def _allowed_refs(incident: Incident, alerts: list[SourceAlert]) -> set[tuple[st
     for item in incident.blast_radius:
         for cite in item.citations:
             allowed.add((cite.ref_type.value, cite.ref_id))
+    incident_alert_ids = set(incident.alert_ids)
     for alert in alerts:
-        if alert.alert_id in incident.alert_ids or not incident.alert_ids:
-            # Include alerts linked to this incident; also allow all alerts when
-            # incident has empty alert_ids (investigation-only) if related events overlap.
+        if alert.alert_id in incident_alert_ids:
             allowed.add(("alert", alert.alert_id))
             for eid in alert.related_event_ids:
                 allowed.add(("event", eid))
-    # Incident-scoped alerts by alert_ids
-    for aid in incident.alert_ids:
+    for aid in incident_alert_ids:
         allowed.add(("alert", aid))
     return allowed
 

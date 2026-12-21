@@ -1,25 +1,26 @@
-"""LangGraph chat: pack IR → MCP retrieve → synthesise → verify citations."""
+"""LangGraph chat: pack IR → bounded Bedrock ReAct MCP tool loop → fail-closed verify (+1 retry)."""
 
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass, field
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, StateGraph
 
 from sentinel_brief.agents.context import pack_active_context, pack_context_json
-from sentinel_brief.agents.narrate_offline import narrate_offline
 from sentinel_brief.agents.prompts.loader import load_role_template
-from sentinel_brief.agents.retrieve import retrieve_for_question
+from sentinel_brief.agents.tools import get_chat_tool_map, get_chat_tools
 from sentinel_brief.agents.workflow_trace import step
 from sentinel_brief.config import get_settings
 from sentinel_brief.guardrails.citations import CitationVerifyError, verify_assistant_citations
 from sentinel_brief.guardrails.tool_guards import sanitize_tool_payload
 from sentinel_brief.models import (
-    ChatTurn,
     ChatRole,
+    ChatTurn,
     Citation,
     FocusTarget,
     InvestigationState,
@@ -27,28 +28,30 @@ from sentinel_brief.models import (
     UserRole,
 )
 
+logger = logging.getLogger(__name__)
+
+MAX_TOOL_ROUNDS = 4
+MAX_VERIFY_RETRIES = 1
+
 _JSON_FENCE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
 
 
-class ChatGraphState(TypedDict, total=False):
-    question: str
-    role: str
-    incident_id: str
-    context: dict[str, Any]
-    context_json: str
-    # Opaque: InvestigationState for verify node (not serialized to LLM)
-    investigation_state: InvestigationState
-    retrieve_result: dict[str, Any]
-    template_id: str
-    template_version: str
-    draft: dict[str, Any]
-    message: str
-    citations: list[Citation]
-    panel_focus: str | None
-    focus_target: dict[str, Any] | None
-    enrichment_notice: str | None
-    workflow_trace: list[dict[str, Any]]
-    error: str | None
+def _extract_message_text(content: Any) -> str:
+    """Normalize LangChain AIMessage.content (str or Bedrock Converse content blocks) to plain text."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                text = item.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+        if parts:
+            return "\n".join(parts)
+    return str(content)
 
 
 def _parse_narrate_json(text: str) -> dict[str, Any]:
@@ -66,59 +69,55 @@ def _parse_narrate_json(text: str) -> dict[str, Any]:
         raise
 
 
-def _bedrock_creds_available() -> bool:
-    try:
-        import boto3
+class ChatGraphState(TypedDict, total=False):
+    question: str
+    role: str
+    incident_id: str
+    context: dict[str, Any]
+    context_json: str
+    # Opaque: InvestigationState for verify node (not serialized to LLM)
+    investigation_state: InvestigationState
+    template_id: str
+    template_version: str
+    messages: list[BaseMessage]
+    tool_rounds: int
+    pending_tool_calls: bool
+    verify_retries: int
+    verify_feedback: str | None
+    parse_error: str | None
+    draft: dict[str, Any]
+    message: str
+    citations: list[Citation]
+    panel_focus: str | None
+    focus_target: dict[str, Any] | None
+    workflow_trace: list[dict[str, Any]]
+    error: str | None
 
-        session = boto3.Session()
-        return session.get_credentials() is not None
-    except Exception:  # noqa: BLE001
-        return False
 
-
-def _should_use_bedrock(mode: str) -> bool:
-    if mode == "offline":
-        return False
-    if mode == "bedrock":
-        return True
-    return _bedrock_creds_available()
-
-
-def _narrate_bedrock(
+def _invoke_bedrock_turn(
+    messages: list[BaseMessage],
     *,
-    question: str,
-    context_json: str,
-    role: UserRole,
-    template_body: str,
-) -> dict[str, Any]:
+    bind_tools: bool = True,
+) -> AIMessage:
+    """Invoke Amazon Bedrock Claude via Converse API (optionally with read-only MCP tools bound)."""
     settings = get_settings()
     from langchain_aws import ChatBedrockConverse
-    from langchain_core.messages import HumanMessage, SystemMessage
 
     llm = ChatBedrockConverse(
         model=settings.bedrock_model_id_narrate,
         region_name=settings.bedrock_region,
         temperature=0,
     )
-    safe_context = sanitize_tool_payload(json.loads(context_json))
-    messages = [
-        SystemMessage(content=template_body),
-        HumanMessage(
-            content=(
-                f"User question:\n{question}\n\n"
-                f"Investigation context (JSON):\n{json.dumps(safe_context, indent=2)}"
-            )
-        ),
-    ]
-    result = llm.invoke(messages)
-    content = result.content if isinstance(result.content, str) else str(result.content)
-    return _parse_narrate_json(content)
+    runnable = llm.bind_tools(get_chat_tools()) if bind_tools else llm
+    result = runnable.invoke(messages)
+    if isinstance(result, AIMessage):
+        return result
+    return AIMessage(content=_extract_message_text(getattr(result, "content", result)))
 
 
 def _node_pack(state: ChatGraphState) -> ChatGraphState:
     trace = list(state.get("workflow_trace") or [])
     context = state.get("context") or {}
-    context_json = state.get("context_json") or "{}"
     trace.append(
         step(
             "pack",
@@ -132,87 +131,113 @@ def _node_pack(state: ChatGraphState) -> ChatGraphState:
     )
     return {
         "context": context,
-        "context_json": context_json,
+        "context_json": state.get("context_json") or "{}",
+        "messages": [],
+        "tool_rounds": 0,
+        "pending_tool_calls": False,
+        "verify_retries": 0,
+        "verify_feedback": None,
+        "parse_error": None,
         "workflow_trace": trace,
         "error": None,
     }
 
 
-def _node_retrieve(state: ChatGraphState) -> ChatGraphState:
-    if state.get("error"):
-        return {}
+def _node_agent(state: ChatGraphState) -> ChatGraphState:
     trace = list(state.get("workflow_trace") or [])
-    context = dict(state.get("context") or {})
-    result = retrieve_for_question(
-        question=state["question"],
-        incident_id=state["incident_id"],
-        context=context,
-    )
-    # Merge sanitized tool snippets into IR for synthesise
-    context["tool_retrieve"] = sanitize_tool_payload(
-        {
-            "tool_calls": result.get("tool_calls") or [],
-            "snippets": result.get("snippets") or [],
-        }
-    )
-    context_json = json.dumps(context, indent=2, default=str)
-    tools_used = sorted(
-        {str(c.get("tool")) for c in (result.get("tool_calls") or []) if c.get("tool")}
-    )
-    trace.append(
-        step(
-            "retrieve",
-            tools=tools_used or ["search_events"],
-            detail="MCP evidence tool retrieve for question",
-            counts={"tool_calls": len(result.get("tool_calls") or [])},
-        )
-    )
-    return {
-        "context": context,
-        "context_json": context_json,
-        "retrieve_result": result,
-        "workflow_trace": trace,
-    }
-
-
-def _node_narrate(state: ChatGraphState) -> ChatGraphState:
-    if state.get("error"):
-        return {}
-    trace = list(state.get("workflow_trace") or [])
-    settings = get_settings()
     role = UserRole(state["role"])
     template = load_role_template(role)
-    question = state["question"]
-    context = state.get("context") or {}
-    context_json = state.get("context_json") or "{}"
-    mode = (settings.chat_mode or "auto").lower()
+    messages: list[BaseMessage] = list(state.get("messages") or [])
 
-    draft: dict[str, Any]
-    if _should_use_bedrock(mode):
-        try:
-            draft = _narrate_bedrock(
-                question=question,
-                context_json=context_json,
-                role=role,
-                template_body=template.body,
+    if not messages:
+        safe_context = sanitize_tool_payload(json.loads(state.get("context_json") or "{}"))
+        messages = [
+            SystemMessage(content=template.body),
+            HumanMessage(
+                content=(
+                    f"User question:\n{state['question']}\n\n"
+                    f"Investigation context (JSON):\n{json.dumps(safe_context, indent=2)}"
+                )
+            ),
+        ]
+
+    verify_feedback = state.get("verify_feedback")
+    if verify_feedback:
+        messages.append(
+            HumanMessage(
+                content=(
+                    f"Your previous JSON response failed verification: {verify_feedback}\n"
+                    "Fix the issue using ONLY allowed event/alert IDs from allowed_citations "
+                    "and ATT&CK technique IDs mapped to the active incident. "
+                    "Return ONLY the corrected JSON object."
+                )
             )
-        except Exception as exc:  # noqa: BLE001
-            if mode == "bedrock":
-                return {"error": f"Bedrock narrate failed: {exc}", "draft": {}}
-            draft = narrate_offline(question=question, context=context, role=role)
-    else:
-        draft = narrate_offline(question=question, context=context, role=role)
+        )
 
-    draft = sanitize_tool_payload(draft)
+    tool_rounds = int(state.get("tool_rounds") or 0)
+    allow_tools = tool_rounds < MAX_TOOL_ROUNDS and not verify_feedback
+    if not allow_tools and tool_rounds >= MAX_TOOL_ROUNDS and not verify_feedback:
+        messages.append(
+            HumanMessage(
+                content="Tool call budget reached. Return only the final JSON response now."
+            )
+        )
+
+    try:
+        ai_msg = _invoke_bedrock_turn(messages, bind_tools=allow_tools)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Bedrock narrate failed: %s", exc)
+        return {
+            "error": f"Bedrock narrate failed: {exc}",
+            "pending_tool_calls": False,
+            "verify_feedback": None,
+            "draft": {},
+            "workflow_trace": trace,
+        }
+
+    messages.append(ai_msg)
+    tool_calls = list(getattr(ai_msg, "tool_calls", None) or [])
+    if tool_calls and allow_tools:
+        return {
+            "messages": messages,
+            "pending_tool_calls": True,
+            "verify_feedback": None,
+            "parse_error": None,
+            "template_id": template.template_id,
+            "template_version": template.template_version,
+            "workflow_trace": trace,
+        }
+
+    raw_text = _extract_message_text(ai_msg.content)
+    parse_error: str | None = None
+    draft: dict[str, Any] = {}
+    try:
+        parsed = _parse_narrate_json(raw_text)
+        if isinstance(parsed, dict):
+            draft = sanitize_tool_payload(parsed)
+        else:
+            parse_error = "Narrate output JSON was not an object"
+    except Exception as exc:  # noqa: BLE001
+        parse_error = f"Narrate output was not valid JSON: {exc}"
+
     trace.append(
         step(
             "synthesise",
-            tools=["narrate_bedrock" if _should_use_bedrock(mode) else "narrate_offline"],
-            detail="Role-aware answer from packed IR + tool retrieve",
+            tools=["narrate_bedrock"],
+            detail=(
+                "Role-aware synthesis after citation retry"
+                if verify_feedback
+                else "Role-aware answer from packed IR + ReAct MCP tools"
+            ),
+            counts={"tool_rounds": tool_rounds},
         )
     )
     return {
-        "draft": draft if isinstance(draft, dict) else {},
+        "messages": messages,
+        "draft": draft,
+        "pending_tool_calls": False,
+        "verify_feedback": None,
+        "parse_error": parse_error,
         "template_id": template.template_id,
         "template_version": template.template_version,
         "workflow_trace": trace,
@@ -220,20 +245,108 @@ def _node_narrate(state: ChatGraphState) -> ChatGraphState:
     }
 
 
+def _route_after_agent(state: ChatGraphState) -> Literal["tools", "verify", "__end__"]:
+    if state.get("error"):
+        return END
+    if state.get("pending_tool_calls"):
+        return "tools"
+    return "verify"
+
+
+def _node_tools(state: ChatGraphState) -> ChatGraphState:
+    trace = list(state.get("workflow_trace") or [])
+    messages: list[BaseMessage] = list(state.get("messages") or [])
+    tool_rounds = int(state.get("tool_rounds") or 0) + 1
+    tool_map = get_chat_tool_map()
+
+    last = messages[-1] if messages else None
+    tool_calls = list(getattr(last, "tool_calls", None) or [])
+    called_names: list[str] = []
+
+    for idx, tc in enumerate(tool_calls):
+        name = str(tc.get("name") or "")
+        args = tc.get("args") if isinstance(tc.get("args"), dict) else {}
+        call_id = str(tc.get("id") or f"call-{tool_rounds}-{idx}")
+        called_names.append(name or "unknown")
+        tool_obj = tool_map.get(name)
+        if tool_obj is None:
+            output = json.dumps({"error": f"Unknown read-only tool: {name}"})
+        else:
+            try:
+                raw_out = tool_obj.invoke(args)
+                output = raw_out if isinstance(raw_out, str) else json.dumps(
+                    sanitize_tool_payload(raw_out), default=str
+                )
+            except Exception as exc:  # noqa: BLE001
+                output = json.dumps({"error": f"Tool {name} failed: {exc}"})
+        messages.append(ToolMessage(content=output, tool_call_id=call_id, name=name))
+
+    trace.append(
+        step(
+            "retrieve",
+            tools=sorted(set(called_names)) or ["search_events"],
+            detail=f"ReAct MCP tool round {tool_rounds}",
+            counts={"tool_calls": len(tool_calls), "round": tool_rounds},
+        )
+    )
+    return {
+        "messages": messages,
+        "tool_rounds": tool_rounds,
+        "pending_tool_calls": False,
+        "workflow_trace": trace,
+    }
+
+
 def _node_verify(state: ChatGraphState) -> ChatGraphState:
     if state.get("error"):
         return {}
     trace = list(state.get("workflow_trace") or [])
+    retries = int(state.get("verify_retries") or 0)
+
+    def _fail_or_retry(reason: str) -> ChatGraphState:
+        if retries < MAX_VERIFY_RETRIES:
+            next_retry = retries + 1
+            trace.append(
+                step(
+                    "verify",
+                    tools=["verify_assistant_citations"],
+                    detail=f"RETRY ({next_retry}/{MAX_VERIFY_RETRIES}): {reason}",
+                )
+            )
+            return {
+                "verify_retries": next_retry,
+                "verify_feedback": reason,
+                "parse_error": None,
+                "error": None,
+                "workflow_trace": trace,
+            }
+        trace.append(
+            step(
+                "verify",
+                tools=["verify_assistant_citations"],
+                detail=f"FAIL: {reason}",
+            )
+        )
+        return {"verify_feedback": None, "error": reason, "workflow_trace": trace}
+
+    parse_error = state.get("parse_error")
+    if parse_error:
+        return _fail_or_retry(parse_error)
+
     draft = state.get("draft") or {}
     message = str(draft.get("message") or "").strip()
     if not message:
-        return {"error": "Narrate produced an empty message", "workflow_trace": trace}
+        return _fail_or_retry("Narrate produced an empty message")
 
     inv: InvestigationState | None = state.get("investigation_state")
     incident_id = state.get("incident_id") or ""
     raw_cites = draft.get("citations") or []
     if inv is None:
-        return {"error": "Missing investigation state for verification", "workflow_trace": trace}
+        return {
+            "verify_feedback": None,
+            "error": "Missing investigation state for verification",
+            "workflow_trace": trace,
+        }
 
     try:
         citations = verify_assistant_citations(
@@ -241,22 +354,16 @@ def _node_verify(state: ChatGraphState) -> ChatGraphState:
             incident_id=incident_id,
             raw_citations=raw_cites if isinstance(raw_cites, list) else [],
             require_non_empty=True,
+            message=message,
         )
     except CitationVerifyError as exc:
-        trace.append(
-            step(
-                "verify",
-                tools=["verify_assistant_citations"],
-                detail=f"FAIL: {exc}",
-            )
-        )
-        return {"error": str(exc), "workflow_trace": trace}
+        return _fail_or_retry(str(exc))
 
     trace.append(
         step(
             "verify",
             tools=["verify_assistant_citations"],
-            detail="Citations verified against InvestigationState",
+            detail="Citations and inline EVT/ALT/T-ID references verified against InvestigationState",
             counts={"citations": len(citations)},
         )
     )
@@ -268,22 +375,36 @@ def _node_verify(state: ChatGraphState) -> ChatGraphState:
         "citations": citations,
         "panel_focus": draft.get("panel_focus"),
         "focus_target": focus_target,
+        "verify_feedback": None,
         "workflow_trace": trace,
         "error": None,
     }
 
 
+def _route_after_verify(state: ChatGraphState) -> Literal["agent", "__end__"]:
+    return "agent" if state.get("verify_feedback") else END
+
+
 def build_chat_graph():
     graph = StateGraph(ChatGraphState)
     graph.add_node("pack", _node_pack)
-    graph.add_node("retrieve", _node_retrieve)
-    graph.add_node("narrate", _node_narrate)
+    graph.add_node("agent", _node_agent)
+    graph.add_node("tools", _node_tools)
     graph.add_node("verify", _node_verify)
+
     graph.set_entry_point("pack")
-    graph.add_edge("pack", "retrieve")
-    graph.add_edge("retrieve", "narrate")
-    graph.add_edge("narrate", "verify")
-    graph.add_edge("verify", END)
+    graph.add_edge("pack", "agent")
+    graph.add_conditional_edges(
+        "agent",
+        _route_after_agent,
+        {"tools": "tools", "verify": "verify", END: END},
+    )
+    graph.add_edge("tools", "agent")
+    graph.add_conditional_edges(
+        "verify",
+        _route_after_verify,
+        {"agent": "agent", END: END},
+    )
     return graph.compile()
 
 
@@ -310,7 +431,6 @@ def run_chat(
     message: str,
     incident_id: str | None = None,
 ) -> ChatTurn:
-    """Back-compat: return ChatTurn only."""
     return run_chat_with_trace(
         state=state,
         user_role=user_role,
@@ -326,10 +446,7 @@ def run_chat_with_trace(
     message: str,
     incident_id: str | None = None,
 ) -> ChatResult:
-    """
-    Execute pack → retrieve → synthesise → verify.
-    Raises CitationVerifyError (422) or ValueError for not-ready / bad input.
-    """
+    """Execute pack → Bedrock ReAct MCP tool loop → verify (+1 retry, fail closed)."""
     if not message or not str(message).strip():
         raise ValueError("message is required")
     if not state.incidents:

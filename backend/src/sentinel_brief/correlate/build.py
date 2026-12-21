@@ -12,7 +12,7 @@ from sentinel_brief.agents.investigation_graph import (
     state_to_api_dict,
 )
 from sentinel_brief.models import InvestigationState
-from sentinel_brief.storage.factory import get_investigation_repository
+from sentinel_brief.storage import get_investigation_repository
 
 __all__ = [
     "InvestigationBuildResult",

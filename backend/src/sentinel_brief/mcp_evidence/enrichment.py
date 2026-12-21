@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from sentinel_brief.config import get_settings
-from sentinel_brief.ingest.strip import strip_notes
+from sentinel_brief.ingest import strip_notes
 from sentinel_brief.models import EvidenceEvent, RetrievalKind, SourceType
 
 

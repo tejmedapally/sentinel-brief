@@ -1,7 +1,6 @@
 import { DatePipe } from '@angular/common';
 import {
   Component,
-  DestroyRef,
   ElementRef,
   computed,
   effect,
@@ -11,29 +10,20 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { forkJoin, of } from 'rxjs';
-import { catchError, finalize, map } from 'rxjs/operators';
 
-import { InvestigationsApi } from '../../../shared/api/investigations.api';
 import type {
   AttackTechniqueRef,
   BlastRadiusItemDto,
   Citation,
   CoverageGapDto,
-  EvidenceEventDto,
   FindingDto,
   TimelineEntryDto,
 } from '../../../shared/api';
 import { SB_DATE_SHORT, SB_DATE_TIME } from '../../../shared/datetime';
 import {
-  formatSourceLabel,
-  normalizeSourceKey,
-} from '../../../shared/source';
-import {
   CitationDrawerService,
-  CiteChipComponent,
   PanelShellComponent,
+  ResolvedEventsListComponent,
   TechniqueChipComponent,
 } from '../../../shared/ui';
 import type {
@@ -50,21 +40,12 @@ import {
 
 export type { BriefSectionId };
 
-interface PhaseTimelineEvent {
-  citation: Citation;
-  event: EvidenceEventDto | null;
-  label: string;
-  detail: string | null;
-  source: string | null;
-  fields: { key: string; value: string }[];
-}
-
 @Component({
   selector: 'app-attack-brief',
   imports: [
     PanelShellComponent,
     EmptyStateComponent,
-    CiteChipComponent,
+    ResolvedEventsListComponent,
     TechniqueChipComponent,
     DatePipe,
   ],
@@ -234,83 +215,16 @@ interface PhaseTimelineEvent {
                           chronological</span
                         >
                       </h5>
-                      @if (eventsLoading()) {
-                        <p class="brief__muted">Loading events…</p>
-                      } @else if (eventsError()) {
-                        <p class="brief__muted">{{ eventsError() }}</p>
-                      } @else if (!phaseEvents().length) {
-                        <p class="brief__muted">
-                          No events resolved for this phase.
-                        </p>
-                      } @else {
-                        <ol class="brief__track">
-                          @for (
-                            row of phaseEvents();
-                            track row.citation.ref_id;
-                            let i = $index
-                          ) {
-                            <li
-                              class="brief__step"
-                              [class.brief__step--flash]="
-                                isHighlightedEvent(row.citation)
-                              "
-                              [attr.id]="eventDomId(row.citation.ref_id)"
-                              [style.--step-i]="i"
-                            >
-                              <div class="brief__step-main">
-                                <div class="brief__step-meta">
-                                  <time
-                                    [attr.datetime]="row.citation.timestamp"
-                                  >
-                                    {{
-                                      row.citation.timestamp
-                                        | date: dateTimeFmt
-                                    }}
-                                  </time>
-                                  <app-cite-chip
-                                    [citation]="row.citation"
-                                    (activated)="
-                                      highlightEvent($event)
-                                    "
-                                  />
-                                  @if (row.source) {
-                                    <span
-                                      class="brief__source"
-                                      [attr.data-source]="
-                                        sourceKey(row.source)
-                                      "
-                                      >{{ sourceLabel(row.source) }}</span
-                                    >
-                                  }
-                                </div>
-                                <p class="brief__step-label">{{ row.label }}</p>
-                              </div>
-                              <div class="brief__step-side">
-                                @if (visibleFields(row.fields).length) {
-                                  <dl class="brief__fields">
-                                    @for (
-                                      field of visibleFields(row.fields);
-                                      track field.key
-                                    ) {
-                                      <div class="brief__field">
-                                        <dt>{{ field.key }}</dt>
-                                        <dd>{{ field.value }}</dd>
-                                      </div>
-                                    }
-                                  </dl>
-                                } @else {
-                                  <p class="brief__step-detail">
-                                    {{
-                                      row.detail ||
-                                        'No additional SIEM fields on this event.'
-                                    }}
-                                  </p>
-                                }
-                              </div>
-                            </li>
-                          }
-                        </ol>
-                      }
+                      <app-resolved-events-list
+                        [citations]="entry.citations"
+                        [cacheKey]="phaseCacheKey(entry)"
+                        [compact]="compact()"
+                        [highlightedRefId]="highlightedRefId()"
+                        domIdPrefix="brief-event-"
+                        emptyMessage="No events resolved for this phase."
+                        (citeActivated)="highlightEvent($event)"
+                        (loaded)="onPhaseEventsLoaded()"
+                      />
                     </div>
 
                     <div
@@ -666,113 +580,6 @@ interface PhaseTimelineEvent {
       align-self: center;
     }
 
-    .brief__track {
-      list-style: none;
-      margin: 0.35rem 0 0;
-      padding: 0 0 0 0.65rem;
-      display: grid;
-      gap: 0.5rem;
-      border-left: 2px solid
-        color-mix(in srgb, var(--sb-color-accent) 40%, transparent);
-    }
-
-    .brief__step {
-      display: grid;
-      grid-template-columns: minmax(10rem, 0.42fr) minmax(0, 1fr);
-      gap: 0.5rem 0.85rem;
-      padding: 0.3rem 0.3rem 0.4rem 0.55rem;
-      border-radius: var(--sb-radius);
-      animation: brief-in 220ms ease both;
-      animation-delay: calc(var(--step-i, 0) * 28ms);
-    }
-
-    .brief__step:hover {
-      background: color-mix(in srgb, var(--sb-color-accent) 6%, transparent);
-    }
-
-    .brief__step--flash {
-      border: 1px solid color-mix(in srgb, var(--sb-color-accent) 55%, transparent);
-      background: color-mix(in srgb, var(--sb-color-accent) 16%, transparent);
-      box-shadow: 0 0 0 1px color-mix(in srgb, var(--sb-color-accent) 25%, transparent);
-      animation: brief-flash 1.2s ease;
-    }
-
-    @keyframes brief-flash {
-      0% {
-        background: color-mix(in srgb, var(--sb-color-accent) 28%, transparent);
-      }
-      100% {
-        background: color-mix(in srgb, var(--sb-color-accent) 16%, transparent);
-      }
-    }
-
-    .brief__step-main,
-    .brief__step-side {
-      min-width: 0;
-    }
-
-    .brief__step-meta {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 0.35rem;
-      margin-bottom: 0.15rem;
-      font-size: 0.7rem;
-      font-variant-numeric: tabular-nums;
-      color: color-mix(in srgb, var(--sb-color-text) 58%, transparent);
-    }
-
-    .brief__source {
-      font-size: 0.62rem;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      font-weight: 650;
-      color: var(--sb-source, color-mix(in srgb, var(--sb-color-accent) 75%, white));
-    }
-
-    .brief__step-label {
-      margin: 0;
-      font-size: 0.86rem;
-      font-weight: 600;
-      line-height: 1.3;
-    }
-
-    .brief__step-detail {
-      margin: 0;
-      font-size: 0.76rem;
-      color: color-mix(in srgb, var(--sb-color-text) 65%, transparent);
-    }
-
-    .brief__fields {
-      margin: 0;
-      display: grid;
-      gap: 0.18rem;
-    }
-
-    .brief__field {
-      display: grid;
-      grid-template-columns: minmax(5rem, 0.35fr) minmax(0, 1fr);
-      gap: 0.3rem 0.5rem;
-      font-size: 0.72rem;
-      line-height: 1.35;
-    }
-
-    .brief__field dt {
-      margin: 0;
-      color: color-mix(in srgb, var(--sb-color-text) 50%, transparent);
-      font-weight: 500;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .brief__field dd {
-      margin: 0;
-      color: color-mix(in srgb, var(--sb-color-text) 90%, transparent);
-      overflow-wrap: anywhere;
-      word-break: break-word;
-    }
-
     .brief__scope-grid {
       display: grid;
       gap: 0.4rem;
@@ -902,8 +709,6 @@ interface PhaseTimelineEvent {
 })
 export class AttackBriefComponent {
   private readonly drawer = inject(CitationDrawerService);
-  private readonly api = inject(InvestigationsApi);
-  private readonly destroyRef = inject(DestroyRef);
   private readonly investigations = inject(InvestigationStore);
   private readonly briefRoot = viewChild<ElementRef<HTMLElement>>('briefRoot');
 
@@ -924,16 +729,11 @@ export class AttackBriefComponent {
   readonly dateTimeFmt = SB_DATE_TIME;
 
   readonly selectedOrder = signal<number | null>(null);
-  readonly eventsLoading = signal(false);
-  readonly eventsError = signal<string | null>(null);
-  readonly phaseEvents = signal<PhaseTimelineEvent[]>([]);
   readonly highlightedRefId = signal<string | null>(null);
   private readonly lastScrollKey = signal<string | null>(null);
   private readonly lastCitationEpoch = signal(0);
-  private readonly eventCache = new Map<string, PhaseTimelineEvent[]>();
 
   readonly techLimit = computed(() => (this.compact() ? 3 : 6));
-  readonly fieldLimit = computed(() => (this.compact() ? 6 : 12));
 
   readonly selectedEntry = computed(() => {
     const items = this.entries();
@@ -1025,24 +825,12 @@ export class AttackBriefComponent {
       const current = this.selectedOrder();
       if (!items.length) {
         this.selectedOrder.set(null);
-        this.phaseEvents.set([]);
         return;
       }
       if (current !== null && items.some((e) => e.order === current)) {
         return;
       }
       this.selectedOrder.set(items[0]!.order);
-    });
-
-    effect(() => {
-      const entry = this.selectedEntry();
-      if (!entry) {
-        this.phaseEvents.set([]);
-        this.eventsError.set(null);
-        this.eventsLoading.set(false);
-        return;
-      }
-      this.loadPhaseEvents(entry);
     });
 
     effect(() => {
@@ -1058,22 +846,6 @@ export class AttackBriefComponent {
       if (target.refId) {
         queueMicrotask(() => this.scrollToHighlightedEvent(target.refId));
       }
-    });
-
-    effect(() => {
-      // After events resolve for the focused phase, scroll to the highlighted row.
-      const target = this.investigations.citationFocus();
-      const rows = this.phaseEvents();
-      if (!target || this.eventsLoading() || !rows.length) {
-        return;
-      }
-      if (target.refId !== this.highlightedRefId()) {
-        return;
-      }
-      if (!rows.some((r) => r.citation.ref_id === target.refId)) {
-        return;
-      }
-      queueMicrotask(() => this.scrollToHighlightedEvent(target.refId));
     });
 
     effect(() => {
@@ -1104,12 +876,15 @@ export class AttackBriefComponent {
     this.selectedOrder.set(order);
   }
 
-  isHighlightedEvent(cite: Citation): boolean {
-    return this.highlightedRefId() === cite.ref_id;
+  phaseCacheKey(entry: TimelineEntryDto): string {
+    return `phase:${entry.order}:${entry.citations.map((c) => c.ref_id).join(',')}`;
   }
 
-  eventDomId(refId: string): string {
-    return `brief-event-${refId}`;
+  onPhaseEventsLoaded(): void {
+    const refId = this.highlightedRefId();
+    if (refId) {
+      this.scrollToHighlightedEvent(refId);
+    }
   }
 
   highlightEvent(cite: Citation): void {
@@ -1119,24 +894,10 @@ export class AttackBriefComponent {
 
   private scrollToHighlightedEvent(refId: string): void {
     const root = this.briefRoot()?.nativeElement;
-    const el = root?.querySelector(`#${this.eventDomId(refId)}`);
+    const el = root?.querySelector(`#brief-event-${refId}`);
     if (el instanceof HTMLElement) {
       el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
-  }
-
-  sourceKey(raw: string | null | undefined): string | null {
-    return normalizeSourceKey(raw);
-  }
-
-  sourceLabel(raw: string | null | undefined): string {
-    return formatSourceLabel(raw) || raw || '';
-  }
-
-  visibleFields(
-    fields: { key: string; value: string }[],
-  ): { key: string; value: string }[] {
-    return fields.slice(0, this.fieldLimit());
   }
 
   phaseLabel(phase: string): string {
@@ -1194,135 +955,5 @@ export class AttackBriefComponent {
   scopeTitle(item: BlastRadiusItemDto): string {
     const n = item.citations.length;
     return `${item.kind}: ${item.value} · ${n} citation(s)`;
-  }
-
-  private loadPhaseEvents(entry: TimelineEntryDto): void {
-    const key = `phase:${entry.order}:${entry.citations.map((c) => c.ref_id).join(',')}`;
-    const cached = this.eventCache.get(key);
-    if (cached?.every((row) => Array.isArray(row.fields))) {
-      this.phaseEvents.set(cached);
-      this.eventsError.set(null);
-      this.eventsLoading.set(false);
-      return;
-    }
-
-    const citations = [...entry.citations].sort((a, b) =>
-      a.timestamp.localeCompare(b.timestamp),
-    );
-    if (!citations.length) {
-      this.phaseEvents.set([]);
-      this.eventsError.set(null);
-      this.eventsLoading.set(false);
-      return;
-    }
-
-    this.eventsLoading.set(true);
-    this.eventsError.set(null);
-    this.phaseEvents.set([]);
-
-    forkJoin(
-      citations.map((cite) =>
-        this.api.resolveCitation(cite).pipe(
-          map((res) => this.toRow(cite, res.event)),
-          catchError(() => of(this.toRow(cite, null))),
-        ),
-      ),
-    )
-      .pipe(
-        takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.eventsLoading.set(false)),
-      )
-      .subscribe({
-        next: (rows) => {
-          const ordered = [...rows].sort((a, b) =>
-            a.citation.timestamp.localeCompare(b.citation.timestamp),
-          );
-          this.eventCache.set(key, ordered);
-          if (this.selectedEntry()?.order === entry.order) {
-            this.phaseEvents.set(ordered);
-          }
-        },
-        error: () => {
-          if (this.selectedEntry()?.order === entry.order) {
-            this.eventsError.set('Could not load phase events.');
-          }
-        },
-      });
-  }
-
-  private toRow(
-    citation: Citation,
-    event: EvidenceEventDto | null,
-  ): PhaseTimelineEvent {
-    if (!event) {
-      return {
-        citation,
-        event: null,
-        label: `${citation.ref_type}:${citation.ref_id}`,
-        detail: citation.source_type ?? null,
-        source: citation.source_type ?? null,
-        fields: [],
-      };
-    }
-    const raw = event.raw_fields ?? {};
-    const prefer = [
-      'hostname',
-      'source_host',
-      'dest_host',
-      'src_host',
-      'dst_host',
-      'username',
-      'user',
-      'account',
-      'process_name',
-      'parent_process',
-      'command_line',
-      'file_name',
-      'service_name',
-      'service_path',
-      'dst_ip',
-      'dst_port',
-      'src_ip',
-      'src_port',
-      'logon_type',
-      'status',
-      'target_process',
-    ];
-    const fields: { key: string; value: string }[] = [];
-    const seen = new Set<string>();
-    const pushField = (key: string, val: unknown) => {
-      if (val === undefined || val === null) {
-        return;
-      }
-      const text = String(val).trim();
-      if (!text || seen.has(key)) {
-        return;
-      }
-      seen.add(key);
-      fields.push({ key, value: text });
-    };
-    for (const key of prefer) {
-      pushField(key, raw[key]);
-    }
-    for (const [key, val] of Object.entries(raw)) {
-      if (fields.length >= 12) {
-        break;
-      }
-      pushField(key, val);
-    }
-    const detail = fields.length
-      ? fields
-          .slice(0, 2)
-          .map((f) => `${f.key}=${f.value}`)
-          .join(' · ')
-      : event.source_type;
-    return {
-      citation,
-      event,
-      label: event.event_name,
-      detail,
-      source: event.source_type,
-      fields,
-    };
   }
 }

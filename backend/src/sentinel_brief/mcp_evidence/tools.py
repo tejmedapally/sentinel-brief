@@ -7,7 +7,8 @@ from typing import Any
 
 from langsmith import traceable
 
-from sentinel_brief.ingest.loader import EvidencePack
+from sentinel_brief.attack.catalogue import get_attack_catalogue
+from sentinel_brief.ingest import EvidencePack
 from sentinel_brief.mcp_evidence.enrichment import query_enrichment_events
 from sentinel_brief.mcp_evidence.store import get_evidence_pack
 from sentinel_brief.models import EvidenceEvent, SourceAlert, SourceType
@@ -197,3 +198,22 @@ def query_siem_enrichment(
         time_start=time_start,
         time_end=time_end,
     )
+
+
+def lookup_attack_technique(*, technique_id: str) -> dict[str, Any]:
+    """Look up a MITRE ATT&CK technique in the bundled local STIX catalogue."""
+    tid = str(technique_id or "").strip().upper()
+    if not tid:
+        raise ValueError("technique_id is required")
+    catalogue = get_attack_catalogue()
+    rec = catalogue.get(tid)
+    if rec is None:
+        raise LookupError(f"ATT&CK technique not found in local catalogue: {tid}")
+    return {
+        "technique": {
+            "technique_id": rec.technique_id,
+            "name": rec.name,
+            "tactics": list(rec.tactics),
+            "catalogue_version": catalogue.version,
+        }
+    }

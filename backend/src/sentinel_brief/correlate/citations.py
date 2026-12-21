@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from sentinel_brief.ingest.loader import EvidencePack, load_default_pack
+from sentinel_brief.ingest import EvidencePack, load_default_pack
 from sentinel_brief.models import Citation, CitationRefType, EvidenceEvent, SourceAlert
 
 

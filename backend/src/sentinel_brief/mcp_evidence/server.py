@@ -82,6 +82,14 @@ def query_siem_enrichment(
     )
 
 
+@mcp.tool(
+    name="lookup_attack_technique",
+    description="Look up a MITRE ATT&CK technique ID (e.g. T1059.001) in the bundled local STIX catalogue.",
+)
+def lookup_attack_technique(technique_id: str) -> dict[str, Any]:
+    return evidence_tools.lookup_attack_technique(technique_id=technique_id)
+
+
 def create_evidence_mcp() -> FastMCP:
     """Return the shared in-process MCP server instance."""
     return mcp

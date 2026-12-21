@@ -29,12 +29,11 @@ from sentinel_brief.correlate.incidents import (
 )
 from sentinel_brief.correlate.origins import build_findings_for_incident, preserve_alerts
 from sentinel_brief.correlate.timeline import build_timeline
-from sentinel_brief.ingest.loader import EvidencePack, load_default_pack
-from sentinel_brief.ingest.window import WindowedEvidence, apply_window
+from sentinel_brief.ingest import EvidencePack, WindowedEvidence, apply_window, load_default_pack
 from sentinel_brief.models import EvidenceEvent, Incident, InvestigationState, SourceAlert
 from sentinel_brief.observability.langsmith import investigation_trace_context
 from sentinel_brief.observability.metrics import timed_section
-from sentinel_brief.storage.factory import get_investigation_repository
+from sentinel_brief.storage import get_investigation_repository
 
 
 class InvestigationGraphState(TypedDict, total=False):

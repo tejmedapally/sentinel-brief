@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-12
 
-**Status**: Draft
+**Status**: Implemented (Synced 2026-12-16)
 
 **Input**: User description: "Build Sentinel Brief — authenticated investigation product over SIEM evidence: cited timeline, ATT&CK mapping, blast radius, alert provenance, role-aware answers, chat plus situational visual dashboard (timeline, blast radius, provenance, ATT&CK, gaps), enrichment against evidence store, measurable quality vs manual 6–8h baseline."
 
@@ -19,6 +19,15 @@
 - Q: How should maximizing a dashboard panel work? → A: Expand into the dashboard region; chat and chrome stay visible (Option B).
 - Q: Can the user select a custom investigation time window in v1? → A: Yes — UI time-range control; default = full evidence collection window; changing range or Refresh rebuilds InvestigationState for that window.
 - Q: Should a selected time window include overlap so related edge signals are not missed? → A: Yes — apply a configurable context pad (default ±60 minutes) beyond the selected focus window for ingest/correlation; clamp to the evidence collection bounds; label context-pad evidence as outside the selected focus; when the focus is already the full collection range, pad is a no-op.
+
+### Post-Implementation Refinements (Synced 2026-12-16)
+
+- **Five workspace tabs (Brief owns Chronology)**: The primary evidence stage presents **Brief**, **Blast**, **Provenance**, **ATT&CK**, and **Gaps** (a separate redundant Timeline tab was folded into **Attack Brief**, which provides a board-ready situation lead, chronology spine, selected-step inline SIEM events, and step-scoped Blast/ATT&CK/Gap context).
+- **Rail order & date formatting**: The workspace context rail places **Focus** (time window + pad policy, AM/PM timestamps) before **Active incident**, followed by an expandable enrichment-notes disclosure when auto-enrichment ran.
+- **Role-based Brief narrative**: Timeline entries carry both a technical `summary` and a deterministic, non-LLM `executive_summary` derived from the same cited facts; CISO compact density defaults to executive wording while SOC analysts see full technical summaries and denser inline SIEM fields.
+- **Source color coding & inline master-detail**: Brief chronology, Blast, and ATT&CK use consistent master-detail layouts (selectable spine + chronological resolved SIEM events inline) with per-source color badges (`endpoint`, `auth`, `network`, `cloud_storage`) and a shared stage source legend.
+- **Chat deep-links & floating citation detail**: Chat answers steer the stage via `panel_focus`, optional `focus_target` (`technique` | `host` | `account`), and chronology step selection (for timeline answers), plus clickable inline panel links and View buttons (supporting multiple View actions on compound questions). Clicking any event/alert citation chip opens a compact floating overlay (`POST /investigations/citations/resolve`) showing resolved event/alert fields without shifting workspace layout; decorative event chips are hidden on panel-steer replies (`ATT&CK`, `Gaps`, `Blast`).
+- **Cyclic ReAct chat graph & stricter fail-closed verifier**: `agents/graph.py` binds four read-only MCP tools (`search_events`, `get_event`, `list_alerts`, `lookup_attack_technique`) to Claude Sonnet (`us.anthropic.claude-sonnet-4-6`) in a bounded ReAct loop (`MAX_TOOL_ROUNDS=4`). `guardrails/citations.py` verifies both structured `citations` and inline `EVT-*`, `ALT-*`, and mapped `T####(.###)` references in assistant prose, allowing 1 silent self-correction retry before failing closed with HTTP `422`.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -184,11 +193,11 @@ Before a change is released, the team runs an evaluation against a golden expect
 - **FR-017**: System MUST provide a golden evaluation pack and a single command that scores investigation outputs against it; evaluation data MUST NOT be readable by the live investigation path.
 - **FR-018**: Effectiveness claims (e.g. time saved vs manual investigation) MUST be backed by measured metrics against the documented baseline of 6–8 hours senior-analyst manual correlation before a timeline exists.
 - **FR-019**: The investigation workspace MUST combine a chat panel with a situational dashboard of reusable visual panels that share a single consistent visual theme.
-- **FR-020**: v1 dashboard MUST include exactly these primary panels: attack timeline; blast-radius (hosts and accounts); source-alert vs investigation provenance; ATT&CK technique list; coverage gaps — and MUST NOT clutter the primary view with additional situation widgets.
+- **FR-020**: v1 dashboard MUST include exactly these primary panels: Attack Brief (owning attack chronology + situation lead + step-scoped context); blast-radius (hosts and accounts); source-alert vs investigation provenance; ATT&CK technique list; coverage gaps — and MUST NOT clutter the primary view with additional situation widgets.
 - **FR-021**: Dashboard panels MUST render the same verified investigation state used for chat answers (not a separate unverified narrative).
 - **FR-022**: Users MUST be able to maximize any primary panel so it expands into the dashboard region (chat and primary chrome remain visible), then restore the normal multi-panel layout without losing context.
 - **FR-023**: Layout MUST be clean and easy to navigate: clear hierarchy, minimal competing elements, and only information necessary for the authenticated role by default (progressive disclosure for detail).
-- **FR-024**: Selecting an item in a panel MUST expose citations for that item; chat MAY focus the relevant panel when the user asks about that topic.
+- **FR-024**: Selecting an item or citation in a panel or chat MUST expose resolved event/alert details (without disrupting workspace layout); chat MUST focus the relevant panel — and deep-link a specific chronology phase, ATT&CK technique, or blast host/account when the answer is scoped to one — when the user asks about that topic.
 
 ### Key Entities
 

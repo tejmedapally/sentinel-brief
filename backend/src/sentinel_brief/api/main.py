@@ -11,10 +11,12 @@ from sentinel_brief.api.routes_auth import router as auth_router
 from sentinel_brief.api.routes_chat import router as chat_router
 from sentinel_brief.api.routes_investigations import router as investigations_router
 from sentinel_brief.auth import ensure_seeded
+from sentinel_brief.storage import ensure_tables
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    ensure_tables()
     ensure_seeded()
     yield
 

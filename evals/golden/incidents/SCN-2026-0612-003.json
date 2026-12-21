@@ -7,7 +7,7 @@
   "sample_phases": [
     "collection",
     "execution",
-    "other",
+    "unmapped",
     "initial_access",
     "exfiltration"
   ],

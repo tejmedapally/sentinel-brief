@@ -155,7 +155,7 @@ Sources stream into the **SIEM**. Alerts land on **EventBridge**, land as jobs o
 | RDS Postgres | Idle cost vs constitution near-zero idle |
 | ElastiCache Redis | Idle node cost; overkill for session-sized JSON state |
 
-**Local/dev:** DynamoDB Local or a thin in-memory repository behind the same interface; AWS deploy always uses real DynamoDB.
+**Local/dev:** DynamoDB Local via Docker (`docker compose up -d`, `DYNAMODB_ENDPOINT_URL=http://localhost:8001`); AWS deploy leaves `DYNAMODB_ENDPOINT_URL` blank to use managed Amazon DynamoDB.
 
 ---
 
