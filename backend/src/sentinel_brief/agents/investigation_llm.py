@@ -185,8 +185,10 @@ def synthesize_dossier_narratives(
                 "incident_summary, timeline[{order, summary, executive_summary}], "
                 "and findings[{finding_id, title, summary}]. "
                 "Keep every phase and finding_id unchanged. "
-                "Each timeline summary MUST include inline citations as "
-                "[source | timestamp | EVT-ID] using only the supplied citations. "
+                "Write timeline summaries as short analyst-facing sentences: "
+                "name the host, account, and observed behaviour. "
+                "Do not paste ISO timestamps or [source | timestamp | EVT-ID] tags "
+                "into the prose; those citations stay on the structured citation lists. "
                 "If a gap says egress is unconfirmed, do not claim confirmed exfiltration."
             ),
             json.dumps(payload, indent=2, default=str),

@@ -25,14 +25,19 @@ def detect_coverage_gaps(
     correlated_events: Sequence[EvidenceEvent] | None = None,
     metadata: dict[str, Any] | None = None,
 ) -> list[CoverageGap]:
-    """Flag missing channels, schema issues, and weak exfil confirmation."""
+    """Flag coverage limits that are evidenced by the pack, timeline, or chain."""
     _ = incident_id
     gaps: list[CoverageGap] = []
     source_types = {e.source_type for e in events}
-    event_names = {e.event_name.lower() for e in events}
     phases = {e.phase for e in timeline}
     chain = list(correlated_events) if correlated_events is not None else list(events)
     networks = parse_networks((metadata or {}).get("known_internal_subnets"))
+    declared = (metadata or {}).get("source_types")
+    declared_sources = (
+        {str(name).strip().lower() for name in declared}
+        if isinstance(declared, dict)
+        else set()
+    )
 
     if SourceType.ENDPOINT not in source_types and events:
         gaps.append(
@@ -46,30 +51,60 @@ def detect_coverage_gaps(
             )
         )
 
-    if events:
+    observed_sources = {source.value for source in source_types}
+    existing_ids = {gap.gap_id for gap in gaps}
+    for source_name in sorted(declared_sources):
+        if source_name in observed_sources or not events:
+            continue
+        gap_id = f"GAP-NO-{source_name.upper().replace('_', '-')}"
+        if gap_id in existing_ids:
+            continue
         gaps.append(
             CoverageGap(
-                gap_id="GAP-NO-EMAIL",
+                gap_id=gap_id,
                 description=(
-                    "No email channel in the evidence pack; phishing or mail-based "
-                    "initial access cannot be confirmed or ruled out."
+                    f"Pack metadata lists {source_name} telemetry, but no "
+                    f"{source_name} events are present in this evidence slice."
+                ),
+                limits_confidence_for=["reconstruction"],
+            )
+        )
+        existing_ids.add(gap_id)
+
+    if chain and TimelinePhase.INITIAL_ACCESS not in phases:
+        earliest = sorted(chain, key=lambda event: (event.timestamp, event.event_id))[0]
+        parent = field_text(earliest, "parent_process")
+        host = field_text(earliest, "hostname") or field_text(earliest, "source_host")
+        parent_bit = f", parent {parent}" if parent else ""
+        host_bit = f" on {host}" if host else ""
+        gaps.append(
+            CoverageGap(
+                gap_id="GAP-INITIAL-ACCESS",
+                description=(
+                    "No initial-access phase is evidenced on the reconstructed "
+                    f"timeline. Earliest correlated activity is {earliest.event_id} "
+                    f"({earliest.event_name}{host_bit}{parent_bit}). The delivery "
+                    "vector is not present in the cited logs."
                 ),
                 limits_confidence_for=["initial_access"],
             )
         )
 
-    has_dns = any("dns" in name for name in event_names) or any(
-        "dns" in str(e.source_type.value).lower() for e in events
-    )
-    if events and not has_dns:
+    truncated = [
+        event
+        for event in chain
+        if field_text(event, "command_line").endswith("...")
+    ]
+    if truncated:
+        ids = ", ".join(event.event_id for event in truncated)
         gaps.append(
             CoverageGap(
-                gap_id="GAP-NO-DNS",
+                gap_id="GAP-TRUNCATED-COMMAND",
                 description=(
-                    "No DNS telemetry in the evidence pack; domain resolution for "
-                    "external destinations cannot be confirmed from these logs."
+                    f"Command line on {ids} is truncated, so the full encoded "
+                    "payload cannot be confirmed from the cited endpoint events."
                 ),
-                limits_confidence_for=["command_and_control"],
+                limits_confidence_for=["execution", "defense_evasion"],
             )
         )
 
@@ -86,13 +121,14 @@ def detect_coverage_gaps(
         )
     ]
     if schema_hits:
+        sample = ", ".join(event.event_id for event in schema_hits[:4])
         gaps.append(
             CoverageGap(
                 gap_id="GAP-SCHEMA-LOGON",
                 description=(
                     f"{len(schema_hits)} authentication event(s) have contradictory "
                     "event_name and result fields, so logon success or failure cannot "
-                    "be treated as reliable without reconciliation."
+                    f"be treated as reliable without reconciliation. Examples: {sample}."
                 ),
                 limits_confidence_for=["credential_access", "initial_access"],
             )
@@ -132,13 +168,14 @@ def detect_coverage_gaps(
                 }
             )
             host_bit = f" from {', '.join(hosts)}" if hosts else ""
+            upload_ids = ", ".join(event.event_id for event in unmatched)
             gaps.append(
                 CoverageGap(
                     gap_id="GAP-EXFIL-EGRESS",
                     description=(
-                        "External cloud upload"
-                        f"{host_bit} is cited, but perimeter NetFlow shows no matching "
-                        "egress from that source to an external destination."
+                        f"External cloud upload {upload_ids}{host_bit} is cited, but "
+                        "perimeter NetFlow shows no matching egress from that source "
+                        "to an external destination."
                     ),
                     limits_confidence_for=["exfiltration"],
                 )

@@ -104,26 +104,36 @@ def _process_lineage_hint(events: list[EvidenceEvent]) -> str:
     return f" Notable process lineage: {'; '.join(pairs)}."
 
 
+def _format_utc_clock(dt: datetime) -> str:
+    stamp = _as_utc(dt)
+    return f"{stamp.strftime('%b')} {stamp.day}, {stamp.strftime('%H:%M')} UTC"
+
+
+def _format_utc_span(start: datetime, end: datetime) -> str:
+    start_utc = _as_utc(start)
+    end_utc = _as_utc(end)
+    if start_utc == end_utc:
+        return _format_utc_clock(start_utc)
+    if start_utc.date() == end_utc.date():
+        return f"{_format_utc_clock(start_utc)}–{end_utc.strftime('%H:%M')} UTC"
+    return f"{_format_utc_clock(start_utc)} to {_format_utc_clock(end_utc)}"
+
+
 def _summarize_bucket(
     phase: TimelinePhase,
     events: list[EvidenceEvent],
 ) -> str:
     hosts = sorted({h for e in events if (h := _host_hint(e))})
     users = sorted({u for e in events if (u := _user_hint(e))})
-    names = sorted({e.event_name for e in events})
     start = min(_as_utc(e.timestamp) for e in events)
     end = max(_as_utc(e.timestamp) for e in events)
     host_bit = f" on {', '.join(hosts[:3])}" if hosts else ""
     user_bit = f" involving {', '.join(users[:3])}" if users else ""
-    span = (
-        start.isoformat()
-        if start == end
-        else f"{start.isoformat()} → {end.isoformat()}"
-    )
+    phase_name = phase.value.replace("_", " ")
+    event_word = "event" if len(events) == 1 else "events"
     base = (
-        f"{phase.value.replace('_', ' ').title()}: "
-        f"{len(events)} event(s) ({', '.join(names)}){host_bit}{user_bit} "
-        f"[{span}]."
+        f"{phase_name.capitalize()} activity includes {len(events)} cited "
+        f"{event_word}{host_bit}{user_bit} ({_format_utc_span(start, end)})."
     )
     base += _process_lineage_hint(events)
     if phase == TimelinePhase.EXFILTRATION:

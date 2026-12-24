@@ -280,7 +280,8 @@ def test_initial_access_question_is_not_rewritten_as_timeline_overview(monkeypat
     assert timeline.turn.message != access.turn.message
     assert "cited path has" in timeline.turn.message.lower()
     assert "initial access is unconfirmed" in access.turn.message.lower()
-    assert "GAP-NO-EMAIL" in access.turn.message
+    assert "GAP-INITIAL-ACCESS" in access.turn.message
+    assert "GAP-NO-EMAIL" not in access.turn.message
     assert "T1204.002" in access.turn.message
     assert "WINWORD.EXE" in access.turn.message
     assert "1. Initial-access detail" not in access.turn.message
@@ -288,6 +289,49 @@ def test_initial_access_question_is_not_rewritten_as_timeline_overview(monkeypat
     assert access.turn.panel_focus.value == "timeline"
     assert access.turn.citations
     assert access.turn.citations[0].ref_id == valid_cite.ref_id
+
+
+def test_executive_summary_is_a_three_sentence_board_brief(monkeypatch) -> None:
+    state = build_investigation(user_id="unit-brief-executive")
+    inc = state.incidents[0]
+    valid_cite = inc.timeline[0].citations[0]
+    dump = "The cited path has 8 ATT&CK phases from execution on AUTH-SRV-01."
+
+    def _fake_bedrock(messages, *, bind_tools: bool = True):
+        return AIMessage(
+            content=json.dumps(
+                {
+                    "message": dump,
+                    "citations": [
+                        {"ref_type": valid_cite.ref_type.value, "ref_id": valid_cite.ref_id}
+                    ],
+                    "panel_focus": "timeline",
+                }
+            )
+        )
+
+    monkeypatch.setattr(chat_graph, "_invoke_bedrock_turn", _fake_bedrock)
+    res = chat_graph.run_chat_with_trace(
+        state=state,
+        user_role=UserRole.SOC_ANALYST,
+        message="Give me a 3-sentence executive summary suitable for a board briefing.",
+    )
+    text = res.turn.message
+    sentences = [part.strip() for part in text.split(". ") if part.strip()]
+    assert len(sentences) == 3
+    assert "cited path has" not in text.lower()
+    assert "WKSTN-07" in text
+    assert "jdavis" in text
+    assert "host" in text.lower()
+    assert "ATT&CK" in text
+    assert "initial access is unconfirmed" in text.lower()
+    assert "external egress is not confirmed" in text.lower()
+    assert "execution on AUTH-SRV-01" not in text
+    assert "FILE-SRV-02" in text
+    assert "cloud upload from WKSTN-07" not in text
+    assert res.turn.panel_focus is not None
+    assert res.turn.panel_focus.value == "timeline"
+    assert res.turn.citations
 
 
 def test_exfiltration_question_keeps_gap_disclaimer(monkeypatch) -> None:

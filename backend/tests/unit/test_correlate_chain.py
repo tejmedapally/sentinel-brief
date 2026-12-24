@@ -101,8 +101,10 @@ def test_timeline_and_gaps_for_live_pack() -> None:
         metadata=pack.metadata,
     )
     gap_ids = {gap.gap_id for gap in gaps}
-    assert "GAP-NO-EMAIL" in gap_ids
-    assert "GAP-NO-DNS" in gap_ids
+    assert "GAP-NO-EMAIL" not in gap_ids
+    assert "GAP-NO-DNS" not in gap_ids
+    assert "GAP-INITIAL-ACCESS" in gap_ids
+    assert "GAP-TRUNCATED-COMMAND" in gap_ids
     assert "GAP-SCHEMA-LOGON" in gap_ids
     assert "GAP-EXFIL-EGRESS" in gap_ids
 

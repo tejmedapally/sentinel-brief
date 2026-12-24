@@ -22,6 +22,7 @@ import type {
 import { SB_DATE_SHORT, SB_DATE_TIME } from '../../../shared/datetime';
 import {
   CitationDrawerService,
+  CiteChipComponent,
   PanelShellComponent,
   ResolvedEventsListComponent,
   TechniqueChipComponent,
@@ -32,6 +33,11 @@ import type {
 } from '../investigation.store';
 import { InvestigationStore } from '../investigation.store';
 import { EmptyStateComponent } from '../empty-state.component';
+import {
+  phaseTitle,
+  readableBriefNarrative,
+  readableExecutiveNarrative,
+} from '../brief-narrative';
 import {
   blastForTimelineEntry,
   gapsForTimelineEntry,
@@ -47,6 +53,7 @@ export type { BriefSectionId };
     EmptyStateComponent,
     ResolvedEventsListComponent,
     TechniqueChipComponent,
+    CiteChipComponent,
     DatePipe,
   ],
   template: `
@@ -128,7 +135,7 @@ export type { BriefSectionId };
                           (click)="selectStep(entry.order)"
                         >
                           <span class="brief__spine-phase">{{
-                            phaseLabel(entry.phase)
+                            phaseTitle(entry.phase)
                           }}</span>
                           <span class="brief__spine-meta">
                             @if (entryTime(entry); as when) {
@@ -157,7 +164,7 @@ export type { BriefSectionId };
                     <header class="brief__detail-head">
                       <div class="brief__detail-meta">
                         <h4 id="brief-detail-heading" class="brief__phase">
-                          {{ phaseLabel(entry.phase) }}
+                          {{ phaseTitle(entry.phase) }}
                         </h4>
                         @if (entryTime(entry); as when) {
                           <time class="brief__time" [attr.datetime]="when">
@@ -168,6 +175,21 @@ export type { BriefSectionId };
                       <p class="brief__summary">
                         {{ phaseNarrative(entry) }}
                       </p>
+                      @if (entry.citations.length) {
+                        <ul
+                          class="brief__cite-row"
+                          aria-label="Citations for this phase"
+                        >
+                          @for (cite of entry.citations; track cite.ref_id) {
+                            <li>
+                              <app-cite-chip
+                                [citation]="cite"
+                                (activated)="highlightEvent($event)"
+                              />
+                            </li>
+                          }
+                        </ul>
+                      }
                     </header>
 
                     <div class="brief__block">
@@ -519,7 +541,16 @@ export type { BriefSectionId };
     .brief__summary {
       margin: 0;
       font-size: 0.88rem;
-      line-height: 1.35;
+      line-height: 1.45;
+    }
+
+    .brief__cite-row {
+      list-style: none;
+      margin: 0.45rem 0 0;
+      padding: 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.3rem;
     }
 
     .brief__block {
@@ -779,32 +810,33 @@ export class AttackBriefComponent {
       return null;
     }
 
-    const phase = this.phaseLabel(earliest.phase);
-    const narrative = (
-      earliest.executive_summary?.trim() ||
-      earliest.summary.trim() ||
-      ''
-    ).replace(/\s+/g, ' ');
-    const short =
-      narrative.length > 220
-        ? `${narrative.slice(0, 217).trimEnd()}…`
-        : narrative;
-
-    const gaps = this.gaps();
-    const emailGap = gaps.find(
-      (g) =>
-        g.gap_id === 'GAP-NO-EMAIL' ||
-        /phish|mail-based|email channel/i.test(g.description),
+    const phase = phaseTitle(earliest.phase).toLowerCase();
+    const narrative = readableBriefNarrative(
+      earliest.executive_summary?.trim() || earliest.summary.trim() || '',
     );
+    const lineage = narrative
+      .match(/Notable process lineage:\s*(.+)$/i)?.[1]
+      ?.replace(/\.$/, '')
+      .trim();
+    const scope = narrative.match(/involving (.+?) \(/i)?.[1]?.trim();
+    const gaps = this.gaps();
+    const accessGap = gaps.find((g) => g.gap_id === 'GAP-INITIAL-ACCESS');
     const parts: string[] = [];
-    if (short) {
-      parts.push(`Earliest evidenced activity (${phase}): ${short}`);
-    } else {
-      parts.push(`Earliest evidenced activity is categorized as ${phase}.`);
-    }
-    if (emailGap) {
+    if (scope) {
+      parts.push(`The first cited activity is ${phase} involving ${scope}.`);
+    } else if (narrative) {
       parts.push(
-        'Spear-phishing or mail-based initial access cannot be confirmed or ruled out — no email channel in the evidence.',
+        narrative.replace(/\s*Notable process lineage:\s*.+$/i, '').trim(),
+      );
+    } else {
+      parts.push(`The first cited activity is ${phase}.`);
+    }
+    if (lineage) {
+      parts.push(`Process lineage: ${lineage}.`);
+    }
+    if (accessGap) {
+      parts.push(
+        'Initial access is unconfirmed — the delivery vector is not present in the cited logs.',
       );
     }
     return parts.join(' ');
@@ -891,8 +923,8 @@ export class AttackBriefComponent {
     }
   }
 
-  phaseLabel(phase: string): string {
-    return phase.replace(/_/g, ' ');
+  phaseTitle(phase: string): string {
+    return phaseTitle(phase);
   }
 
   stepTechniques(entry: TimelineEntryDto): AttackTechniqueRef[] {
@@ -906,13 +938,13 @@ export class AttackBriefComponent {
   /** CISO compact → executive template; analyst → technical summary. */
   phaseNarrative(entry: TimelineEntryDto): string {
     if (this.compact()) {
-      const exec = entry.executive_summary?.trim();
+      const exec = readableExecutiveNarrative(entry.executive_summary);
       if (exec) {
         return exec;
       }
-      return this.shortSummary(entry.summary);
+      return this.shortSummary(readableBriefNarrative(entry.summary));
     }
-    return entry.summary;
+    return readableBriefNarrative(entry.summary);
   }
 
   shortSummary(summary: string): string {
