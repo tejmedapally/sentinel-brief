@@ -278,7 +278,9 @@ def test_initial_access_question_is_not_rewritten_as_timeline_overview(monkeypat
         message="What was the initial access vector and what evidence supports that conclusion?",
     )
     assert timeline.turn.message != access.turn.message
-    assert "cited path has" in timeline.turn.message.lower()
+    assert "reconstructed path" in timeline.turn.message.lower()
+    assert "Privilege escalation on FILE-SRV-02" in timeline.turn.message
+    assert "EVT-0242" in timeline.turn.message
     assert "initial access is unconfirmed" in access.turn.message.lower()
     assert "GAP-INITIAL-ACCESS" in access.turn.message
     assert "GAP-NO-EMAIL" not in access.turn.message
@@ -365,8 +367,65 @@ def test_exfiltration_question_keeps_gap_disclaimer(monkeypatch) -> None:
     assert "exfil" in res.turn.message.lower() or "upload" in res.turn.message.lower()
     assert "GAP-EXFIL-EGRESS" in res.turn.message
     assert "7z.exe" in res.turn.message
+    assert "finance-data" in res.turn.message
+    assert "ext-drop-xf9q2" in res.turn.message
+    assert "not named" not in res.turn.message
     assert "cited path has" not in res.turn.message.lower()
     assert "1. Exfil detail" not in res.turn.message
+    assert res.turn.citations
+
+
+@pytest.mark.parametrize(
+    ("question", "expected", "forbidden"),
+    [
+        (
+            "Which internal hosts did the attacker move to after the initial foothold?",
+            ["Initial foothold: WKSTN-07", "AUTH-SRV-01 at 11:22 UTC", "FILE-SRV-02 at 13:11 UTC"],
+            ["Blast radius covers"],
+        ),
+        (
+            "What should the incident response team do in the next 2 hours to contain this?",
+            ["2 hours", "Isolate", "reset", "185.220.101.45", "ext-drop-xf9q2", "EVT-0226"],
+            [],
+        ),
+        (
+            "Which MITRE ATT&CK techniques did the attacker use? List them with technique IDs.",
+            ["Privilege escalation: T1543.003", "T1567.002", "T1003.001"],
+            ["including"],
+        ),
+        (
+            "Where are the gaps in our log coverage that limit your confidence in this reconstruction?",
+            ["GAP-INITIAL-ACCESS", "GAP-SCHEMA-LOGON", "GAP-EXFIL-EGRESS"],
+            ["EVT-0019"],
+        ),
+    ],
+)
+def test_stock_questions_answer_from_cited_evidence(
+    monkeypatch, question: str, expected: list[str], forbidden: list[str]
+) -> None:
+    state = build_investigation(user_id="unit-brief-evidence")
+    valid_cite = state.incidents[0].timeline[0].citations[0]
+
+    def _fake_bedrock(messages, *, bind_tools: bool = True):
+        return AIMessage(
+            content=json.dumps(
+                {
+                    "message": "Short model draft.",
+                    "citations": [
+                        {"ref_type": valid_cite.ref_type.value, "ref_id": valid_cite.ref_id}
+                    ],
+                }
+            )
+        )
+
+    monkeypatch.setattr(chat_graph, "_invoke_bedrock_turn", _fake_bedrock)
+    res = chat_graph.run_chat_with_trace(
+        state=state, user_role=UserRole.SOC_ANALYST, message=question
+    )
+    for token in expected:
+        assert token in res.turn.message
+    for token in forbidden:
+        assert token not in res.turn.message
     assert res.turn.citations
 
 

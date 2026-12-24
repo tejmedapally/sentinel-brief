@@ -51,7 +51,7 @@ Chat Q&A always runs through Amazon Bedrock (`us.anthropic.claude-sonnet-4-6`) w
 1. Ask a generic panel question (e.g. *"Which MITRE ATT&CK techniques did the attacker use?"* or *"What is the blast radius?"*) → switches to that tab, hides decorative event chips, and provides clickable inline links + **View** button.
 2. Ask a compound question (e.g. *"What ATT&CK techniques were used and what was the blast radius?"*) → answers both topics with View actions for both panels.
 3. Ask a scoped question (e.g. *"Is there evidence of data exfiltration?"*, *"Tell me about T1059.001"*, *"What happened on WKSTN-07?"*) → switches to Brief/ATT&CK/Blast and directly selects that phase, technique, or host/account.
-4. Ask *"Walk me through the full attack timeline…"* and *"What was the initial access vector…"* → the two answers are concise, cited, and distinct. Initial access stays unconfirmed because of `GAP-NO-EMAIL`.
+4. Ask *"Walk me through the full attack timeline…"* and *"What was the initial access vector…"* → the two answers are concise, cited, and distinct. Initial access stays unconfirmed because of `GAP-INITIAL-ACCESS`.
 
 ### V5 — Appendix A + golden gate (mandatory)
 Run the fail-closed eval harness:

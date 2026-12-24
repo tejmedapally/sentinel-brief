@@ -37,7 +37,7 @@
 | Gate | Status | Notes |
 |------|--------|-------|
 | I Evidence-cited claims | PASS | Fail-closed citation verifier (`guardrails/citations.py`) + citation resolution endpoint (`/investigations/citations/resolve`) |
-| II Honest uncertainty | PASS | Explicit `CoverageGap` entities, confidence + `confidence_reason` on findings, fail-closed non-confirmation (e.g. `GAP-NO-EMAIL`) |
+| II Honest uncertainty | PASS | Explicit `CoverageGap` entities, confidence + `confidence_reason` on findings, fail-closed non-confirmation (e.g. `GAP-INITIAL-ACCESS`) |
 | III Two-phase investigation pipeline | PASS | Phase 1 `ingest_sanitize → … → persist`; Phase 2 `hydrate → route → … → verify`; IDs/citations/Sigma stay deterministic; bounded LLM only for ATT&CK proposals and narrative |
 | IV Finding provenance | PASS | `origin` ∈ `{source_system, investigation, both}`; original pack findings use `investigation`; incident picker separates scenarios |
 | V Immutable evidence / no note leak | PASS | Base dataset integrity check (`evals/checks/integrity.py`); `note` stripped on ingest & rejected by Pydantic validators (`test_no_note_leak.py`); redacted from traces |
@@ -46,7 +46,7 @@
 | VIII LangSmith | PASS | Startup `configure_langsmith`; chat + build traces with `user_id`, `role`, `template_id`/`version`; regional `LANGSMITH_ENDPOINT`; `/health` reports `enabled`/`disabled`; redacts `note`/secrets |
 | IX Guardrails fail-closed | PASS | `verify_assistant_citations` (structured citations + inline `EVT-*`/`T####` prose check; invented `ALT-*` fail closed; max 1 retry then HTTP 422) + `sanitize_tool_payload` |
 | X Auth + 2 roles | PASS | Seeded Argon2-hashed accounts (`analyst`, `ciso`) + Bearer JWT + logout denylist; versioned role prompt templates (`1.1.10`) |
-| XI Mock SIEM enrichment | PARTIAL | Gaps are first-class (`GAP-NO-EMAIL`, `GAP-EXFIL-EGRESS`). Spec FR-015 auto-enrichment and user notice are not currently wired in the live build. |
+| XI Mock SIEM enrichment | PARTIAL | Gaps are first-class (`GAP-INITIAL-ACCESS`, `GAP-EXFIL-EGRESS`). Spec FR-015 auto-enrichment and user notice are not currently wired in the live build. |
 | XII Measure before claim | PASS | `observability/metrics.py` `timed_section` hooks in build/eval paths |
 | NFR order accuracy>cost>latency | PASS | Pinned Bedrock Sonnet/Haiku inference profiles; session-cached state; verifier never bypassed |
 | CCAR-P / engineering standards | PASS | Aligned with `docs/engineering-standards.md`, `docs/architecture/`, and ADRs 0001–0003 |

@@ -16,6 +16,11 @@
       "url": "https://attack.mitre.org/techniques/T1021/",
       "kind": "technique"
     },
+    "attack-t1543.003": {
+      "name": "MITRE ATT&CK T1543.003 Create or Modify System Process: Windows Service",
+      "url": "https://attack.mitre.org/techniques/T1543/003/",
+      "kind": "technique"
+    },
     "attack-t1027": {
       "name": "MITRE ATT&CK T1027 Obfuscated Files or Information",
       "url": "https://attack.mitre.org/techniques/T1027/",
@@ -274,6 +279,14 @@
         "mavinject.exe"
       ]
     },
+    "service_shell_parents": {
+      "sources": ["attack-t1543.003", "sentinel-schema"],
+      "values": [
+        "psexesvc.exe",
+        "remcomsvc.exe",
+        "paexec.exe"
+      ]
+    },
     "archive_tools": {
       "sources": ["attack-t1560.001", "elastic-archive-encrypt", "lolbas"],
       "values": [
@@ -391,6 +404,7 @@
     "windows-service": {"technique_id": "T1543.003", "seed": true, "sources": ["sentinel-schema"]},
     "service-delete": {"technique_id": "T1070", "seed": true, "sources": ["sentinel-schema"]},
     "psexec-shell": {"technique_id": "T1569.002", "seed": true, "sources": ["sentinel-schema"]},
+    "service-system-shell": {"technique_id": "T1543.003", "seed": true, "sources": ["attack-t1543.003", "sentinel-schema"]},
     "external-cloud-upload": {"technique_id": "T1567.002", "seed": true, "sources": ["attack-t1567.002"]},
     "external-cloud-share": {"technique_id": "T1567.002", "seed": true, "sources": ["attack-t1567.002"]},
     "cloud-mass-access": {"technique_id": "T1530", "seed": true, "sources": ["attack-t1530"]},

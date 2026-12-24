@@ -117,6 +117,22 @@ def match_behaviors(
     office_children = set(pack.values("office_suspicious_children"))
     lolbins = set(pack.values("lolbins"))
     archive_tools = set(pack.values("archive_tools"))
+    integrity = _lower(field_text(event, "integrity_level"))
+
+    # Must precede the generic shell hit: phase_for_event takes the first tactic.
+    if (
+        cap == "process_start"
+        and parent in set(pack.values("service_shell_parents"))
+        and integrity == "system"
+    ):
+        hits.append(
+            _hit(
+                pack,
+                "service-system-shell",
+                TechniqueEvidencing.DIRECT,
+                tactic="privilege-escalation",
+            )
+        )
 
     if cap == "process_start" and parent in office_parents and process in office_children:
         hits.append(_hit(pack, "office-shell", TechniqueEvidencing.DIRECT))
@@ -389,7 +405,11 @@ def phase_for_event(
     networks: list[_BaseNetwork] | None = None,
 ) -> TimelinePhase:
     cat = catalogue or get_attack_catalogue()
-    for hit in match_behaviors(event, networks=networks):
+    hits = match_behaviors(event, networks=networks)
+    ranked = [h for h in hits if h.evidencing == TechniqueEvidencing.DIRECT] + [
+        h for h in hits if h.evidencing != TechniqueEvidencing.DIRECT
+    ]
+    for hit in ranked:
         tactic = primary_tactic(hit, cat)
         if tactic:
             phase = tactic_to_phase(tactic)

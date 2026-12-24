@@ -36,7 +36,7 @@ All Technical Context items resolved against Constitution v2.1.0, engineering st
 ## Decision: Correlation & executive phase summaries = deterministic Python
 
 - **Rationale**: Constitution III — ingest, CanonicalEvent parse, NetworkX correlation, timeline phase bucketing (`assign_phase`), origin classification, blast radius, gap detection, and Sigma ATT&CK mapping run in deterministic Python. A bounded LLM may only propose extra catalogue-validated IDs and rewrite narrative fields.
-- **Executive summaries (post-implementation)**: `TimelineEntry.executive_summary` is generated deterministically in `correlate/timeline.py` from the same cited facts and process-lineage hints (no LLM). CISO compact Brief uses `executive_summary` + deterministic situation lead (surfacing `GAP-NO-EMAIL` fail-closed); SOC analyst view uses dense technical `summary` + inline SIEM fields.
+- **Executive summaries (post-implementation)**: `TimelineEntry.executive_summary` is generated deterministically in `correlate/timeline.py` from the same cited facts and process-lineage hints (no LLM). CISO compact Brief uses `executive_summary` + deterministic situation lead (surfacing `GAP-INITIAL-ACCESS` fail-closed); SOC analyst view uses dense technical `summary` + inline SIEM fields.
 - **Incident split**: Heuristics from host/account/time clusters + alert scenario linkage; golden eval validates separation of `main` vs `SCN-2026-0611-002` vs `SCN-2026-0612-003`.
 - **Alternatives considered**: LLM clustering or LLM-rewritten timeline cards (non-reproducible, latency/cost overhead, hallucination risk).
 

@@ -467,6 +467,7 @@ def _node_verify(state: ChatGraphState) -> ChatGraphState:
         question=state.get("question") or "",
         message=message,
         citations=citations,
+        events={event.event_id: event for event in get_evidence_pack().events},
     )
     try:
         citations = verify_assistant_citations(

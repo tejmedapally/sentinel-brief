@@ -92,6 +92,9 @@ def test_timeline_and_gaps_for_live_pack() -> None:
     assert TimelinePhase.CREDENTIAL_ACCESS in phases
     assert TimelinePhase.EXFILTRATION in phases
     assert len(timeline) >= 5
+    by_phase = {entry.phase: [c.ref_id for c in entry.citations] for entry in timeline}
+    assert by_phase[TimelinePhase.PRIVILEGE_ESCALATION] == ["EVT-0233"]
+    assert "EVT-0235" in by_phase[TimelinePhase.DISCOVERY]
 
     gaps = detect_coverage_gaps(
         incident_id="main",

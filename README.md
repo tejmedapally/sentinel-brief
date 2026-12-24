@@ -10,7 +10,7 @@ Authenticated SIEM investigation workspace (Angular 22 + FastAPI) for the Meridi
 | `frontend/` | Angular 22 SPA (`sentinel-brief-ui`) |
 | `data/` | Original SIEM pack (`siem_logs.json`), ATT&CK catalogue, detection patterns, and canonical field map |
 | `evals/` | Golden pack + `run_eval.py` (release gate) |
-| `docs/` | Architecture DFDs, AWS target, ADRs, engineering standards |
+| `docs/` | Architecture DFDs, AWS target, ADRs, engineering standards, [interview walkthrough](docs/interview-walkthrough.md) |
 | `infra/` | Container Lambda / S3+CloudFront / Bedrock deployment notes |
 | `specs/001-incident-investigation/` | Spec, plan, data model, OpenAPI/JSON contracts, quickstart |
 
@@ -34,7 +34,7 @@ npm start
 
 Seeded dev users (see `backend/README.md`): `analyst` / `analyst123` (`soc_analyst`) and `ciso` / `ciso123` (`ciso`).
 
-Chat Q&A uses Claude Sonnet on Amazon Bedrock (`us.anthropic.claude-sonnet-4-6`) with read-only MCP evidence tools (`search_events`, `get_event`, `lookup_attack_technique`) and a fail-closed citation verifier.
+Chat Q&A uses Claude Sonnet on Amazon Bedrock (`us.anthropic.claude-sonnet-4-6`) with read-only MCP evidence tools (`search_events`, `get_event`, `lookup_attack_technique`, `get_graph_slice`) and a fail-closed citation verifier.
 
 ## Golden evaluation gate (US7)
 
