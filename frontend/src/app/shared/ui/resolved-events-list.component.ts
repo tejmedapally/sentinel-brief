@@ -275,9 +275,11 @@ export class ResolvedEventsListComponent {
   constructor() {
     effect(() => {
       const cites = this.citations();
-      const key =
-        this.cacheKey() || cites.map((c) => `${c.ref_type}:${c.ref_id}`).join(',');
-      this.load(key, cites);
+      const pack = this.api.currentPackName() ?? '';
+      const suffix =
+        this.cacheKey() ||
+        cites.map((c) => `${c.ref_type}:${c.ref_id}`).join(',');
+      this.load(`${pack}:${suffix}`, cites);
     });
   }
 
@@ -341,11 +343,13 @@ export class ResolvedEventsListComponent {
             a.citation.timestamp.localeCompare(b.citation.timestamp),
           );
           this.cache.set(key, ordered);
-          const currentKey =
+          const pack = this.api.currentPackName() ?? '';
+          const suffix =
             this.cacheKey() ||
             this.citations()
               .map((c) => `${c.ref_type}:${c.ref_id}`)
               .join(',');
+          const currentKey = `${pack}:${suffix}`;
           if (currentKey === key) {
             this.rows.set(ordered);
             queueMicrotask(() => this.loaded.emit());

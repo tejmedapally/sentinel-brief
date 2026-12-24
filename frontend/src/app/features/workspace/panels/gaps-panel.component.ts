@@ -23,13 +23,13 @@ import { EmptyStateComponent } from '../empty-state.component';
         />
       } @else if (status() === 'empty') {
         <app-empty-state
-          title="No gaps for this window"
-          detail="Widen the focus window or Refresh after evidence is available."
+          title="No gaps for this investigation"
+          detail="Refresh after evidence is available."
         />
       } @else if (!gaps().length) {
         <app-empty-state
           title="No gaps recorded yet"
-          detail="Coverage gaps and enrichment outcomes appear after build."
+          detail="Coverage gaps appear after the investigation is loaded."
         />
       } @else {
         <ul class="gaps">
@@ -37,7 +37,6 @@ import { EmptyStateComponent } from '../empty-state.component';
             <li class="gaps__item">
               <div class="gaps__meta">
                 <span class="gaps__id">{{ gap.gap_id }}</span>
-                <span class="gaps__outcome">{{ gap.enrichment_outcome }}</span>
               </div>
               <p class="gaps__desc">{{ gap.description }}</p>
               @if (!compact() && gap.limits_confidence_for?.length) {
@@ -82,9 +81,6 @@ import { EmptyStateComponent } from '../empty-state.component';
     .gaps__id {
       color: var(--sb-color-accent);
       font-weight: 650;
-    }
-    .gaps__outcome {
-      color: color-mix(in srgb, var(--sb-color-text) 55%, transparent);
     }
     .gaps__desc {
       margin: 0 0 0.35rem;

@@ -8,24 +8,14 @@ from typing import Any
 from langsmith import traceable
 
 from sentinel_brief.attack.catalogue import get_attack_catalogue
+from sentinel_brief.attack.stix_lookup import lookup_stix_technique
+from sentinel_brief.correlate.entities import event_hosts, event_users
+from sentinel_brief.correlate.graph import build_entity_graph, graph_slice
 from sentinel_brief.ingest import EvidencePack
-from sentinel_brief.mcp_evidence.enrichment import query_enrichment_events
 from sentinel_brief.mcp_evidence.store import get_evidence_pack
-from sentinel_brief.models import EvidenceEvent, SourceAlert, SourceType
-from sentinel_brief.observability.langsmith import redact_for_trace
+from sentinel_brief.models import EvidenceEvent, SourceType
 
 _DEFAULT_SEARCH_LIMIT = 50
-_HOST_KEYS = (
-    "host",
-    "hostname",
-    "source_host",
-    "dest_host",
-    "src_host",
-    "dst_host",
-    "computer_name",
-    "device_name",
-)
-_USER_KEYS = ("username", "user", "user_name", "account", "account_name")
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -42,27 +32,18 @@ def _parse_optional_dt(value: str | None) -> datetime | None:
 
 
 def _event_hosts(event: EvidenceEvent) -> set[str]:
-    values: set[str] = set()
-    for key in _HOST_KEYS:
-        raw = event.raw_fields.get(key)
-        if raw is not None and str(raw).strip():
-            values.add(str(raw).strip().lower())
-    return values
+    return {host.lower() for host in event_hosts(event)}
 
 
 def _event_usernames(event: EvidenceEvent) -> set[str]:
-    values: set[str] = set()
-    for key in _USER_KEYS:
-        raw = event.raw_fields.get(key)
-        if raw is not None and str(raw).strip():
-            values.add(str(raw).strip().lower())
-    return values
+    return {user.lower() for user in event_users(event)}
 
 
 def _event_blob(event: EvidenceEvent) -> str:
     parts = [event.event_id, event.event_name, event.source_type.value]
-    for key, value in event.raw_fields.items():
-        parts.append(f"{key}:{value}")
+    for source in (event.canonical, event.raw_fields):
+        for key, value in (source or {}).items():
+            parts.append(f"{key}:{value}")
     return " ".join(parts).lower()
 
 
@@ -71,15 +52,12 @@ def _serialize_event(event: EvidenceEvent) -> dict[str, Any]:
     data.pop("note", None)
     if "raw_fields" in data and isinstance(data["raw_fields"], dict):
         data["raw_fields"].pop("note", None)
+    if "canonical" in data and isinstance(data["canonical"], dict):
+        data["canonical"].pop("note", None)
     return data
 
 
-def _serialize_alert(alert: SourceAlert) -> dict[str, Any]:
-    data = alert.model_dump(mode="json")
-    data.pop("note", None)
-    return data
-
-
+@traceable(name="mcp_search_events", run_type="tool")
 def search_events(
     *,
     source_types: list[str] | None = None,
@@ -134,6 +112,7 @@ def search_events(
     return {"events": [_serialize_event(e) for e in matched]}
 
 
+@traceable(name="mcp_get_event", run_type="tool")
 def get_event(
     *,
     event_id: str,
@@ -150,70 +129,51 @@ def get_event(
     raise LookupError(f"Event not found: {wanted}")
 
 
-def list_alerts(
-    *,
-    scenario_id: str | None = None,
-    pack: EvidencePack | None = None,
-) -> dict[str, Any]:
-    """Return preserved alerts `{ alerts: SourceAlert[] }` (optional scenario filter)."""
-    evidence = pack or get_evidence_pack()
-    alerts = evidence.alerts
-    if scenario_id is not None and str(scenario_id).strip():
-        sid = str(scenario_id).strip()
-        alerts = [a for a in alerts if a.scenario_id == sid]
-    return {"alerts": [_serialize_alert(a) for a in alerts]}
-
-
-@traceable(
-    name="query_siem_enrichment",
-    run_type="tool",
-    process_inputs=redact_for_trace,
-    process_outputs=redact_for_trace,
-)
-def query_siem_enrichment(
-    *,
-    reason: str,
-    gap_id: str | None = None,
-    hosts: list[str] | None = None,
-    source_types: list[str] | None = None,
-    time_start: str | None = None,
-    time_end: str | None = None,
-    pack: EvidencePack | None = None,
-) -> dict[str, Any]:
-    """
-    Query enrichment mock for a coverage gap (T060).
-
-    Returns `{ events, notice }` with events marked retrieval=enrichment.
-    Does not read golden data or `note` fields. `pack` reserved for future
-    window-aware primary merge; mock path uses enrichment JSON only.
-    """
-    _ = pack
-    _parse_optional_dt(time_start)
-    _parse_optional_dt(time_end)
-    return query_enrichment_events(
-        reason=reason,
-        gap_id=gap_id,
-        hosts=hosts,
-        source_types=source_types,
-        time_start=time_start,
-        time_end=time_end,
-    )
-
-
+@traceable(name="mcp_lookup_attack_technique", run_type="tool")
 def lookup_attack_technique(*, technique_id: str) -> dict[str, Any]:
     """Look up a MITRE ATT&CK technique in the bundled local STIX catalogue."""
     tid = str(technique_id or "").strip().upper()
     if not tid:
         raise ValueError("technique_id is required")
-    catalogue = get_attack_catalogue()
-    rec = catalogue.get(tid)
+    rec = lookup_stix_technique(tid)
     if rec is None:
         raise LookupError(f"ATT&CK technique not found in local catalogue: {tid}")
+    catalogue = get_attack_catalogue()
     return {
         "technique": {
-            "technique_id": rec.technique_id,
-            "name": rec.name,
-            "tactics": list(rec.tactics),
-            "catalogue_version": catalogue.version,
+            "technique_id": rec["technique_id"],
+            "name": rec["name"],
+            "tactics": list(rec["tactics"]),
+            "catalogue_version": rec.get("catalogue_version") or catalogue.version,
         }
+    }
+
+
+@traceable(name="mcp_get_graph_slice", run_type="tool")
+def get_graph_slice(
+    *,
+    event_id: str | None = None,
+    host: str | None = None,
+    username: str | None = None,
+    hops: int = 1,
+    pack: EvidencePack | None = None,
+) -> dict[str, Any]:
+    """Return a bounded NetworkX slice around an event, host, or account."""
+    evidence = pack or get_evidence_pack()
+    graph = build_entity_graph(evidence.events, metadata=evidence.metadata)
+    sliced = graph_slice(
+        graph,
+        event_id=event_id,
+        host=host,
+        username=username,
+        hops=hops,
+    )
+    return {
+        "nodes": sliced["nodes"],
+        "edges": sliced["edges"],
+        "events": [
+            _serialize_event(event)
+            for event in evidence.events
+            if event.event_id in set(sliced["events"])
+        ],
     }

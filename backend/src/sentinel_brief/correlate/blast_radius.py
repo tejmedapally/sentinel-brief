@@ -6,6 +6,8 @@ from collections import defaultdict
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
+from sentinel_brief.correlate.entities import event_hosts, event_users
+from sentinel_brief.correlate.graph import build_entity_graph, chain_component_entities
 from sentinel_brief.models import (
     BlastKind,
     BlastRadiusItem,
@@ -27,47 +29,39 @@ def _citation(event: EvidenceEvent) -> Citation:
         ref_id=event.event_id,
         source_type=event.source_type,
         timestamp=_as_utc(event.timestamp),
-        in_context_pad=event.in_context_pad,
     )
 
 
 def _hosts(event: EvidenceEvent) -> list[str]:
-    values: list[str] = []
-    for key in ("hostname", "source_host", "dest_host", "src_host", "dst_host"):
-        val = event.raw_fields.get(key)
-        if val:
-            text = str(val).strip()
-            if text and text not in values:
-                values.append(text)
-    return values
+    return event_hosts(event)
 
 
 def _accounts(event: EvidenceEvent) -> list[str]:
-    values: list[str] = []
-    for key in ("username", "user", "account"):
-        val = event.raw_fields.get(key)
-        if val:
-            text = str(val).strip()
-            if text and text not in values:
-                values.append(text)
-    return values
+    return event_users(event)
 
 
 def extract_blast_radius(
     *,
     incident_id: str,
     events: Sequence[EvidenceEvent],
+    metadata: dict | None = None,
 ) -> list[BlastRadiusItem]:
-    """Deduplicate hosts/accounts across incident events with ≥1 citation each."""
+    """Deduplicate hosts/accounts from the NetworkX connected component of the chain."""
     by_host: dict[str, list[Citation]] = defaultdict(list)
     by_account: dict[str, list[Citation]] = defaultdict(list)
+    graph = build_entity_graph(events, metadata=metadata)
+    component = chain_component_entities(graph, [event.event_id for event in events])
+    allowed_hosts = {host.lower() for host in component["hosts"]}
+    allowed_accounts = {account.lower() for account in component["accounts"]}
 
     for event in events:
         cite = _citation(event)
         for host in _hosts(event):
-            by_host[host].append(cite)
+            if not allowed_hosts or host.lower() in allowed_hosts:
+                by_host[host].append(cite)
         for account in _accounts(event):
-            by_account[account].append(cite)
+            if not allowed_accounts or account.lower() in allowed_accounts:
+                by_account[account].append(cite)
 
     items: list[BlastRadiusItem] = []
     for host in sorted(by_host):

@@ -1,16 +1,17 @@
-"""Evidence ingestion: `note` stripping, pack loading, hashing, and focus/pad windowing."""
+"""Evidence ingestion: `note` stripping, pack loading, and hashing."""
 
 from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from sentinel_brief.config import get_settings
-from sentinel_brief.models import EvidenceEvent, RetrievalKind, SourceAlert, SourceType
+from sentinel_brief.models import EvidenceEvent, SourceType
+from sentinel_brief.normalize import canonicalize_events
 
 _STRIP_KEYS = frozenset({"note"})
 _EVENT_CORE = frozenset({"event_id", "source_type", "timestamp", "event_name"})
@@ -54,15 +55,10 @@ class EvidencePack:
     collection_window_start: datetime | None
     collection_window_end: datetime | None
     events: list[EvidenceEvent] = field(default_factory=list)
-    alerts: list[SourceAlert] = field(default_factory=list)
 
     @property
     def event_count(self) -> int:
         return len(self.events)
-
-    @property
-    def alert_count(self) -> int:
-        return len(self.alerts)
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -77,7 +73,11 @@ def _parse_dt(value: Any) -> datetime | None:
     return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
 
 
-def _normalize_event(raw: dict[str, Any], *, retrieval: RetrievalKind) -> EvidenceEvent:
+def _as_utc(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+
+
+def _normalize_event(raw: dict[str, Any]) -> EvidenceEvent:
     raw_fields = {k: v for k, v in raw.items() if k not in _EVENT_CORE}
     return EvidenceEvent(
         event_id=str(raw["event_id"]),
@@ -85,29 +85,10 @@ def _normalize_event(raw: dict[str, Any], *, retrieval: RetrievalKind) -> Eviden
         timestamp=_parse_dt(raw["timestamp"]),  # type: ignore[arg-type]
         event_name=str(raw["event_name"]),
         raw_fields=raw_fields,
-        retrieval=retrieval,
     )
 
 
-def _normalize_alert(raw: dict[str, Any]) -> SourceAlert:
-    name = raw.get("name") or raw.get("alert_name") or raw.get("alert_id")
-    return SourceAlert(
-        alert_id=str(raw["alert_id"]),
-        scenario_id=(str(raw["scenario_id"]) if raw.get("scenario_id") else None),
-        name=str(name),
-        severity=str(raw.get("severity") or "unknown"),
-        timestamp=_parse_dt(raw.get("timestamp")),
-        related_event_ids=[str(x) for x in (raw.get("related_event_ids") or [])],
-        source_system=str(raw.get("source_system") or ""),
-    )
-
-
-def load_evidence_pack(
-    path: Path | str | None = None,
-    *,
-    retrieval: RetrievalKind = RetrievalKind.PRIMARY,
-) -> EvidencePack:
-    """Read a SIEM JSON pack from disk, strip notes, hash, and normalize models."""
+def _load_pack(path: Path | str | None, *, normalize: bool) -> EvidencePack:
     settings = get_settings()
     pack_path = Path(path) if path is not None else settings.resolve_path(settings.evidence_pack_path)
     if not pack_path.is_file():
@@ -124,9 +105,12 @@ def load_evidence_pack(
     canonical = json.dumps(cleaned, sort_keys=True, separators=(",", ":"), default=str)
     metadata = dict(cleaned.get("metadata") or {})
     events_raw = cleaned.get("events") or []
-    alerts_raw = cleaned.get("alerts") or []
-    if not isinstance(events_raw, list) or not isinstance(alerts_raw, list):
-        raise ValueError("events and alerts must be JSON arrays")
+    if not isinstance(events_raw, list):
+        raise ValueError("events must be a JSON array")
+
+    events = [_normalize_event(e) for e in events_raw if isinstance(e, dict)]
+    if normalize:
+        events = canonicalize_events(events)
 
     return EvidencePack(
         path=pack_path.resolve(),
@@ -135,120 +119,39 @@ def load_evidence_pack(
         metadata=metadata,
         collection_window_start=_parse_dt(metadata.get("collection_window_start")),
         collection_window_end=_parse_dt(metadata.get("collection_window_end")),
-        events=[_normalize_event(e, retrieval=retrieval) for e in events_raw if isinstance(e, dict)],
-        alerts=[_normalize_alert(a) for a in alerts_raw if isinstance(a, dict)],
+        events=events,
     )
+
+
+def load_sanitized_pack(path: Path | str | None = None) -> EvidencePack:
+    """Read a SIEM JSON pack, strip notes, hash, and keep original field names."""
+    return _load_pack(path, normalize=False)
+
+
+def normalize_pack(pack: EvidencePack) -> EvidencePack:
+    """Apply the canonical schema, UTC timestamps, and chronological sort."""
+    return replace(pack, events=canonicalize_events(list(pack.events)))
+
+
+def load_evidence_pack(path: Path | str | None = None) -> EvidencePack:
+    """Read a SIEM JSON pack from disk, strip notes, hash, and normalize models."""
+    return normalize_pack(load_sanitized_pack(path))
 
 
 def load_default_pack() -> EvidencePack:
     return load_evidence_pack()
 
 
-# --- Focus window + context pad (FR-005b/c) -----------------------------------
-
-
-@dataclass(frozen=True)
-class WindowBounds:
-    window_start: datetime
-    window_end: datetime
-    context_pad_minutes: int
-    query_start: datetime
-    query_end: datetime
-
-    @property
-    def pad_is_noop(self) -> bool:
-        return self.query_start == self.window_start and self.query_end == self.window_end
-
-
-@dataclass(frozen=True)
-class WindowedEvidence:
-    bounds: WindowBounds
-    events: list[EvidenceEvent]
-    alerts: list[SourceAlert]
-
-
-def _as_utc(dt: datetime) -> datetime:
-    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
-
-
-def _clamp(value: datetime, lo: datetime, hi: datetime) -> datetime:
-    return max(lo, min(value, hi))
-
-
-def resolve_window_bounds(
-    *,
-    window_start: datetime | None = None,
-    window_end: datetime | None = None,
-    context_pad_minutes: int | None = None,
-    collection_start: datetime,
-    collection_end: datetime,
-) -> WindowBounds:
-    coll_start = _as_utc(collection_start)
-    coll_end = _as_utc(collection_end)
-    if coll_end < coll_start:
-        raise ValueError("collection_end must be >= collection_start")
-
-    focus_start = _as_utc(window_start) if window_start is not None else coll_start
-    focus_end = _as_utc(window_end) if window_end is not None else coll_end
-    if focus_end < focus_start:
-        raise ValueError("window_end must be >= window_start")
-
-    focus_start = _clamp(focus_start, coll_start, coll_end)
-    focus_end = _clamp(focus_end, coll_start, coll_end)
-    if focus_end < focus_start:
-        raise ValueError("focus window empty after clamping to collection bounds")
-
-    settings = get_settings()
-    pad = (
-        settings.context_pad_minutes
-        if context_pad_minutes is None
-        else max(0, int(context_pad_minutes))
-    )
-    delta = timedelta(minutes=pad)
-    return WindowBounds(
-        window_start=focus_start,
-        window_end=focus_end,
-        context_pad_minutes=pad,
-        query_start=_clamp(focus_start - delta, coll_start, coll_end),
-        query_end=_clamp(focus_end + delta, coll_start, coll_end),
-    )
-
-
-def apply_window(
-    pack: EvidencePack,
-    *,
-    window_start: datetime | None = None,
-    window_end: datetime | None = None,
-    context_pad_minutes: int | None = None,
-) -> WindowedEvidence:
-    """Filter pack events/alerts to the effective query window and set `in_context_pad`."""
-    if pack.collection_window_start is None or pack.collection_window_end is None:
-        raise ValueError("Evidence pack missing collection_window_start/end")
-
-    bounds = resolve_window_bounds(
-        window_start=window_start,
-        window_end=window_end,
-        context_pad_minutes=context_pad_minutes,
-        collection_start=pack.collection_window_start,
-        collection_end=pack.collection_window_end,
-    )
-
-    def _in_query(ts: datetime) -> bool:
-        t = _as_utc(ts)
-        return bounds.query_start <= t <= bounds.query_end
-
-    def _is_pad(ts: datetime) -> bool:
-        t = _as_utc(ts)
-        return _in_query(t) and not (bounds.window_start <= t <= bounds.window_end)
-
-    events = [
-        e.model_copy(update={"in_context_pad": _is_pad(e.timestamp)})
-        for e in pack.events
-        if _in_query(e.timestamp)
-    ]
-    alerts = [
-        a.model_copy(update={"in_context_pad": _is_pad(a.timestamp)})
-        for a in pack.alerts
-        if a.timestamp is not None and _in_query(a.timestamp)
-    ]
-    return WindowedEvidence(bounds=bounds, events=events, alerts=alerts)
+def display_range(pack: EvidencePack) -> tuple[datetime, datetime]:
+    """Start/end shown in the UI. Prefer pack metadata; otherwise use event times."""
+    if pack.collection_window_start is not None and pack.collection_window_end is not None:
+        start = _as_utc(pack.collection_window_start)
+        end = _as_utc(pack.collection_window_end)
+        if end < start:
+            raise ValueError("collection_window_end must be >= collection_window_start")
+        return start, end
+    if pack.events:
+        times = [_as_utc(event.timestamp) for event in pack.events]
+        return min(times), max(times)
+    now = datetime.now(UTC)
+    return now, now

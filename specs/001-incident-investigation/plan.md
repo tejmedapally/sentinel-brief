@@ -1,19 +1,19 @@
 # Implementation Plan: Incident Investigation Brief
 
-**Branch**: `001-incident-investigation` (merged/checkpointed on `main`) | **Date**: 2026-12-16 | **Spec**: [spec.md](./spec.md)
+**Branch**: `001-incident-investigation` (merged/checkpointed on `main`) | **Date**: 2026-12-23 | **Spec**: [spec.md](./spec.md)
 
 **Note**: Synced with the implemented codebase via `/speckit-plan`. Design artifacts: [research.md](./research.md), [data-model.md](./data-model.md), [contracts/](./contracts/), [quickstart.md](./quickstart.md).
 
 ## Summary
 
-**Sentinel Brief** is an authenticated Angular + FastAPI investigation workspace over the Meridian Health Partners synthetic SIEM pack: cited multi-incident chronology (**Attack Brief**), **Blast**, **Provenance**, **ATT&CK**, and **Gaps** tabs, a user-selectable focus time window (default = full collection range, ±60m context pad), and role-aware chat with deep-linking (`panel_focus`, `focus_target`, chronology phase selection) and a floating citation-detail overlay. Deterministic Python correlates events/alerts, builds technical + executive phase summaries, and maps bundled ATT&CK techniques; two LangGraph workflows orchestrate deterministic investigation builds (`ingest_parse → correlate → enrich_attack → enrich_siem → persist`) and cyclic chat Q&A (`pack → agent ⇄ tools (max 4 rounds) → verify (+1 retry, fail-closed 422)`) over Claude Sonnet on Amazon Bedrock via in-process MCP evidence tools; LangSmith traces runs; a golden eval harness gates quality.
+**Sentinel Brief** is an authenticated Angular + FastAPI investigation workspace over the Meridian Health Partners synthetic SIEM pack: cited multi-incident chronology (**Attack Brief**), **Blast**, **Provenance**, **ATT&CK**, and **Gaps** tabs, a user-selectable focus time window (default = full collection range, ±60m context pad), and role-aware chat with deep-linking (`panel_focus`, `focus_target`, chronology phase selection) and a floating citation-detail overlay. Chat answers are concise and question-specific; detail stays in the panels. NetworkX correlation, Sigma matching, and citation checks stay deterministic; bounded LLM steps may propose extra ATT&CK IDs and rewrite dossier narrative. Two LangGraph workflows orchestrate investigation builds (`ingest_sanitize → parse_normalize → correlate → blast_gaps → enrich_attack → synthesize_dossier → verify_dossier → persist`) and chat Q&A (`hydrate → route → [retrieve if drill-down] → synthesise → verify`) over Claude on Amazon Bedrock via in-process MCP evidence tools; LangSmith traces runs against the configured regional endpoint; a golden eval harness gates quality.
 
 ## Technical Context
 
 **Language/Version**: Python 3.12+ (backend, managed with `uv`); TypeScript 6.x / Angular 22.3 (frontend, standalone components + signals)
 
 **Primary Dependencies**:
-- Backend: FastAPI, Uvicorn, Mangum (+ AWS Lambda Web Adapter in Docker), Pydantic v2 / `pydantic-settings`, LangGraph, `langchain-aws` (Bedrock), `mcp` + `langchain-mcp-adapters`, LangSmith, `passlib[argon2]`, `PyJWT`, `boto3`
+- Backend: FastAPI, Uvicorn, Mangum (+ AWS Lambda Web Adapter in Docker), Pydantic v2 / `pydantic-settings`, LangGraph, `langchain-aws` (Bedrock), `mcp` + `langchain-mcp-adapters`, LangSmith, NetworkX, `ipaddress`, pySigma, `mitreattack-python`, `passlib[argon2]`, `PyJWT`, `boto3`
 - Frontend: Angular 22.3 (`@angular/core`, `@angular/router`, `@angular/common`, `@angular/forms`), RxJS 7.8, custom CSS theme tokens (`frontend/src/styles/theme.css`)
 
 **Storage**: **DynamoDB on-demand** repositories (`storage.py`, TTL cache for `InvestigationState` + app users/sessions), using **DynamoDB Local** via Docker (`DYNAMODB_ENDPOINT_URL=http://localhost:8001`) for local dev and managed Amazon DynamoDB in AWS; packaged SIEM/enrichment JSON and bundled ATT&CK data under `data/`. No RDS/ElastiCache in v1.
@@ -26,32 +26,32 @@
 
 **Performance Goals**: Warm Q&A p95 ≤ 30s; cold investigation rebuild ≤ 90s; cached Appendix A answers ≤ 3s; never skip verifier
 
-**Constraints**: Accuracy → cost → latency; strip `note` at ingest; immutable evidence files; near-zero idle; pin Bedrock model IDs (`BEDROCK_MODEL_ID_NARRATE`, `BEDROCK_MODEL_ID_LIGHT`); no always-on ALB/provisioned concurrency unless justified
+**Constraints**: Accuracy → cost → latency; strip `note` at ingest; immutable evidence files; near-zero idle; pin Bedrock model IDs (`BEDROCK_MODEL_ID_NARRATE`, `BEDROCK_MODEL_ID_LIGHT`); LangSmith traces require `LANGSMITH_API_KEY` and the regional `LANGSMITH_ENDPOINT`; no always-on ALB/provisioned concurrency unless justified
 
-**Scale/Scope**: ~261 events + alerts (242 base events ⊂ expanded pack); 3 incidents (`main`, `SCN-2026-0611-002`, `SCN-2026-0612-003`); 2 roles (`soc_analyst`, `ciso`); 10 Appendix A questions; single-tenant demo
+**Scale/Scope**: 242 events in `siem_logs.json`; 1 investigation (`main`); 2 roles (`soc_analyst`, `ciso`); 10 Appendix A questions; single-tenant demo
 
 ## Constitution Check
 
-*GATE: Verified before Phase 0 and re-verified after post-implementation sync (2026-12-16).*
+*GATE: Verified before Phase 0 and re-verified after post-implementation sync (2026-12-23).*
 
 | Gate | Status | Notes |
 |------|--------|-------|
 | I Evidence-cited claims | PASS | Fail-closed citation verifier (`guardrails/citations.py`) + citation resolution endpoint (`/investigations/citations/resolve`) |
 | II Honest uncertainty | PASS | Explicit `CoverageGap` entities, confidence + `confidence_reason` on findings, fail-closed non-confirmation (e.g. `GAP-NO-EMAIL`) |
-| III Deterministic correlate + LangGraph/MCP | PASS | Correlation, timeline (`summary` + `executive_summary`), ATT&CK lookup are deterministic Python; two LangGraph graphs + MCP evidence tools (`mcp_evidence/`) |
-| IV Alerts + origin | PASS | Source alerts preserved verbatim; `origin` ∈ `{source_system, investigation, both}`; incident picker separates scenarios |
+| III Two-phase investigation pipeline | PASS | Phase 1 `ingest_sanitize → … → persist`; Phase 2 `hydrate → route → … → verify`; IDs/citations/Sigma stay deterministic; bounded LLM only for ATT&CK proposals and narrative |
+| IV Finding provenance | PASS | `origin` ∈ `{source_system, investigation, both}`; original pack findings use `investigation`; incident picker separates scenarios |
 | V Immutable evidence / no note leak | PASS | Base dataset integrity check (`evals/checks/integrity.py`); `note` stripped on ingest & rejected by Pydantic validators (`test_no_note_leak.py`); redacted from traces |
 | VI Golden eval | PASS | `evals/` + single command (`uv run sentinel-brief-eval`); runtime isolated from `evals/golden/` |
 | VII Modular / YAGNI | PASS | Swappable storage, auth, MCP, ATT&CK, and prompt boundaries; Complexity Tracking below |
-| VIII LangSmith | PASS | `@traceable` + `investigation_trace_context` with `user_id`, `role`, `template_id`/`version`; redacts `note`/secrets |
-| IX Guardrails fail-closed | PASS | `verify_assistant_citations` (structured citations + inline `EVT-*`/`ALT-*`/`T####` prose check, max 1 retry then HTTP 422) + `sanitize_tool_payload` |
-| X Auth + 2 roles | PASS | Seeded Argon2-hashed accounts (`analyst`, `ciso`) + Bearer JWT + logout denylist; versioned role prompt templates (`v1.1.3`) |
-| XI Mock SIEM enrichment | PASS | Auto-enrichment via MCP `query_siem_enrichment` against `data/siem_enrichment_mock.json` + user-visible enrichment notice disclosure |
+| VIII LangSmith | PASS | Startup `configure_langsmith`; chat + build traces with `user_id`, `role`, `template_id`/`version`; regional `LANGSMITH_ENDPOINT`; `/health` reports `enabled`/`disabled`; redacts `note`/secrets |
+| IX Guardrails fail-closed | PASS | `verify_assistant_citations` (structured citations + inline `EVT-*`/`T####` prose check; invented `ALT-*` fail closed; max 1 retry then HTTP 422) + `sanitize_tool_payload` |
+| X Auth + 2 roles | PASS | Seeded Argon2-hashed accounts (`analyst`, `ciso`) + Bearer JWT + logout denylist; versioned role prompt templates (`1.1.10`) |
+| XI Mock SIEM enrichment | PARTIAL | Gaps are first-class (`GAP-NO-EMAIL`, `GAP-EXFIL-EGRESS`). Spec FR-015 auto-enrichment and user notice are not currently wired in the live build. |
 | XII Measure before claim | PASS | `observability/metrics.py` `timed_section` hooks in build/eval paths |
 | NFR order accuracy>cost>latency | PASS | Pinned Bedrock Sonnet/Haiku inference profiles; session-cached state; verifier never bypassed |
 | CCAR-P / engineering standards | PASS | Aligned with `docs/engineering-standards.md`, `docs/architecture/`, and ADRs 0001–0003 |
 
-**Post-Sync Check (2026-12-16):** PASS — `agents/graph.py` runs the bounded ReAct MCP tool loop (`agent ⇄ tools`, max 4 rounds) on Amazon Bedrock Claude Sonnet (`us.anthropic.claude-sonnet-4-6`) with the fail-closed inline+structured verifier (+1 self-correction retry) and versioned role prompt templates (`soc_analyst.md` / `ciso.md` v1.1.3).
+**Post-Sync Check (2026-12-23):** PASS with Gate XI PARTIAL — two-phase graphs, concise question-specific chat, header investigation selector/legend, and regional LangSmith tracing are in the live path. Prompt templates are `soc_analyst.md` / `ciso.md` `1.1.10`. Auto-enrichment remains specified and unwired.
 
 ## Project Structure
 
@@ -60,7 +60,7 @@
 ```text
 specs/001-incident-investigation/
 ├── spec.md                  # Requirements + post-implementation refinements
-├── plan.md                  # This file (synced 2026-12-16)
+├── plan.md                  # This file (synced 2026-12-23)
 ├── research.md              # Architecture & UX decisions
 ├── data-model.md            # Domain & API DTO entities
 ├── quickstart.md            # Local run + validation scenarios + eval gate
@@ -81,22 +81,22 @@ backend/
 ├── Dockerfile               # uv + Python 3.12 + AWS Lambda Web Adapter + uvicorn
 ├── run_debug.py
 ├── src/sentinel_brief/
-│   ├── config.py            # Settings (.env), pinned Bedrock inference profiles, DynamoDB config
+│   ├── config.py            # Settings (.env), pinned Bedrock profiles, LangSmith key/project/endpoint, DynamoDB config
 │   ├── lambda_handler.py    # Mangum entry for API Gateway / Lambda
 │   ├── models.py            # Consolidated Pydantic v2 domain models & enums
 │   ├── auth.py              # Argon2 passwords, HS256 JWT, seeded users, login/logout
 │   ├── ingest.py            # `note` stripping, pack loader/hashing, focus/pad windowing
 │   ├── storage.py           # DynamoDB repositories (local Docker + AWS) + table bootstrap + factory
-│   ├── api/                 # main.py (/health, CORS), deps.py, routes_auth.py, routes_investigations.py, routes_chat.py
-│   ├── correlate/           # build.py, timeline.py, incidents.py, origins.py, blast_radius.py, gaps.py, enrich.py, citations.py
-│   ├── attack/              # catalogue.py, map_findings.py
-│   ├── mcp_evidence/        # server.py, store.py, tools.py, enrichment.py
-│   ├── agents/              # investigation_graph.py, graph.py, context.py, tools.py, workflow_trace.py, prompts/{loader.py,soc_analyst.md,ciso.md}
-│   ├── guardrails/          # citations.py, tool_guards.py
+│   ├── api/                 # main.py (/health including langsmith status, CORS), deps.py, routes_auth.py, routes_investigations.py, routes_chat.py
+│   ├── correlate/           # build.py, timeline.py, incidents.py, origins.py, blast_radius.py, gaps.py, chain.py, graph.py, dossier_store.py, citations.py
+│   ├── attack/              # catalogue.py, map_findings.py, sigma_engine.py, stix_lookup.py, behaviors.py, data_components.py
+│   ├── mcp_evidence/        # server.py, store.py, tools.py
+│   ├── agents/              # investigation_graph.py, investigation_llm.py, graph.py, brief_answer.py, intent.py, context.py, tools.py, workflow_trace.py, prompts/{loader.py,soc_analyst.md,ciso.md}
+│   ├── guardrails/          # citations.py, dossier.py, tool_guards.py
 │   ├── observability/       # langsmith.py, metrics.py
 │   └── scripts/             # run_eval.py (`sentinel-brief-eval` CLI)
 ├── tests/
-│   └── unit/{conftest.py,test_chat_graph.py,test_no_note_leak.py,test_storage.py}
+│   └── unit/{conftest.py,test_chat_graph.py,test_two_phase_pipeline.py,test_no_note_leak.py,test_storage.py,test_ingest.py,test_correlate_chain.py,test_normalize_and_guard.py}
 └── scripts/
     ├── debug-api.ps1
     └── refresh_attack.py
@@ -106,7 +106,7 @@ frontend/
 ├── src/app/
 │   ├── core/                # api.config.ts, auth/{auth.guard,auth.interceptor,auth.models,auth.service,login.page,token.store}
 │   ├── features/workspace/
-│   │   ├── workspace.page.{ts,html,css}   # Rail (Focus → Incident → Enrichment), Chat, 5-tab Stage, shared CitationDrawer overlay
+│   │   ├── workspace.page.{ts,html,css}   # Header (investigation selector + source legend), Chat, 5-tab Stage, shared CitationDrawer overlay
 │   │   ├── investigation.store.ts         # Signals for state, panel focus, citation/entity deep-links, maximize
 │   │   ├── chat-panel.component.ts        # Chat UI, inline links, multi-View actions, citation overlay trigger
 │   │   ├── chat-links.ts                  # Parses assistant prose + citation refs into clickable nav/cite segments
@@ -137,7 +137,7 @@ data/
 evals/
 ├── run_eval.py
 ├── checks/integrity.py
-└── golden/                  # incidents/, alerts_preservation.json, origins.json, appendix_a/
+└── golden/                  # incidents/, origins.json, appendix_a/
 
 infra/README.md              # Docker Lambda Web Adapter + S3/CloudFront + Bedrock access notes
 docs/
@@ -156,22 +156,22 @@ docs/
 
 ```text
 Angular 22 SPA (S3/CloudFront or local ng serve)
-  ├── Workspace rail: Focus window (default = full collection, ±60m pad) → Active incident → Enrichment notes
-  ├── Chat panel: inline links + View actions + deep-links (phase / technique / host / account)
-  ├── 5-tab Evidence stage: Brief (Chronology) · Blast · Provenance · ATT&CK · Gaps + Source legend
+  ├── Workspace header: investigation selector + source legend; rail only for building/error/empty notes
+  ├── Chat panel: concise cited answers + inline links + View actions + deep-links (phase / technique / host / account)
+  ├── 5-tab Evidence stage: Brief (Chronology) · Blast · Provenance · ATT&CK · Gaps
   └── Floating CitationDrawer overlay (no layout shift)
     │  HTTPS + Bearer JWT
     ▼
 FastAPI on Lambda Function URL / Uvicorn
     │
-    ├─ POST /auth/login · POST /auth/logout · GET /auth/me · GET /health
+    ├─ POST /auth/login · POST /auth/logout · GET /auth/me · GET /health (`langsmith`: enabled|disabled)
     ├─ POST /investigations/build  {window_start?, window_end?, context_pad_minutes?=60}
     │     Investigation LangGraph (`agents/investigation_graph.py`):
-    │     ingest_parse → correlate → enrich_attack → enrich_siem (MCP) → persist (TTL cache)
+    │     ingest_sanitize → parse_normalize → correlate → blast_gaps → enrich_attack → synthesize_dossier → verify_dossier → persist
     ├─ GET  /investigations/state?incident_id=
-    ├─ POST /investigations/citations/resolve  → resolved EvidenceEvent or SourceAlert
+    ├─ POST /investigations/citations/resolve  → resolved EvidenceEvent
     └─ POST /chat  → Chat LangGraph (`agents/graph.py`):
-          pack → agent ⇄ tools (read-only MCP, max 4 rounds) → verify (+1 retry → agent, else fail-closed 422)
+          hydrate → route → [retrieve if drill-down] → synthesise → verify (+1 retry → agent, else fail-closed 422)
           returns message, verified citations, panel_focus, focus_target, workflow_trace
 ```
 
@@ -180,11 +180,12 @@ FastAPI on Lambda Function URL / Uvicorn
 CloudFront + **WAF** → Angular on S3; API via **API Gateway** (+ Cognito) → FastAPI Lambda; **DynamoDB** app DB + investigation cache; messaging **EventBridge → SQS (+ DLQ) → worker**, **SNS** case-ready; MCP queries live SIEM for the window; **Bedrock Guardrails** + app citation verifier. Details: [aws-target.md](../../docs/architecture/aws-target.md).
 
 **LangGraph workflows (implemented):**
-1. **Investigation build graph (`agents/investigation_graph.py`)**: `ingest_parse → correlate → enrich_attack → enrich_siem → persist` — deterministic tools at every node (zero LLM calls); emits `workflow_trace` and caches `InvestigationState` (8h TTL).
+1. **Investigation build graph (`agents/investigation_graph.py`)**: `ingest_sanitize → parse_normalize → correlate → blast_gaps → enrich_attack → synthesize_dossier → verify_dossier → persist` — deterministic ingest, CanonicalEvent parse, NetworkX correlation, and Sigma match; bounded LLM may propose catalogue-validated ATT&CK IDs and rewrite dossier narrative; verifier retries synthesis at most twice then falls back to the deterministic dossier; persists `investigation_dossier.json` plus the CanonicalEvent index and caches `InvestigationState` (8h TTL).
 2. **Chat Q&A graph (`agents/graph.py`)**:
-   - `pack` (code) — pack active incident slice + allowed citation index (`agents/context.py`)
-   - `agent` ⇄ `tools` (Amazon Bedrock Claude Sonnet `us.anthropic.claude-sonnet-4-6` + read-only MCP tools `search_events`, `get_event`, `list_alerts`, `lookup_attack_technique` via `agents/tools.py`, bounded to `MAX_TOOL_ROUNDS=4`) — multi-hop telemetry inspection and role-aware JSON synthesis (`panel_focus`, `focus_target`)
-   - `verify` (code) — fail-closed `verify_assistant_citations` checking structured `citations` AND inline `EVT-*`, `ALT-*`, and mapped `T####(.###)` references in prose; conditional retry edge back to `agent` (`MAX_VERIFY_RETRIES=1`) passing verifier feedback before failing closed with HTTP `422`
+   - `hydrate` — load the frozen dossier and CanonicalEvent index into LangGraph memory (`MemorySaver`)
+   - `route` — classify high-level vs drill-down
+   - `agent` ⇄ `tools` (Amazon Bedrock Claude Sonnet `us.anthropic.claude-sonnet-4-6` + read-only MCP tools `search_events`, `get_event`, `lookup_attack_technique`, `get_graph_slice` via `agents/tools.py`, bounded to `MAX_TOOL_ROUNDS=4`) — high-level queries skip tools; drill-down may retrieve exact EVT records and graph slices
+   - `verify` (code) — fail-closed `verify_assistant_citations` checking structured `citations` AND inline `EVT-*` and mapped `T####(.###)` references in prose; invented `ALT-*` IDs fail closed; unconfirmed exfil claims require a gap disclaimer; conditional retry edge back to `agent` (`MAX_VERIFY_RETRIES=1`) passing verifier feedback before failing closed with HTTP `422`. After verification, `brief_answer.compact_chat_answer` returns a concise question-specific cited brief and re-verifies; timeline, initial access, and exfiltration questions stay distinct
 
 Deterministic correlation is **never** performed by an LLM agent.
 
@@ -195,7 +196,8 @@ Deterministic correlation is **never** performed by an LLM agent.
 | Dual LangGraph graphs | Spec/constitution require inspectable multi-step build + Q&A workflows with verify pass and tracing | Single mega-prompt cannot guarantee deterministic correlation, tool audit, or fail-closed citation verification |
 | MCP evidence server | Constitution requires MCP boundary + swappable SIEM backend | Direct file reads in narrator bypass tool audit and swap seam |
 | Angular + FastAPI split | Constitution stack + maximizable themed master-detail panels and floating citation overlay | Chat-only CLI fails dashboard UX FRs |
-| Auto-enrich on gaps | Spec clarify decision | Manual-only enrichment weaker completeness and product story |
+| Auto-enrich on gaps | Spec clarify decision; currently unwired in the live build | Manual-only enrichment weaker completeness and product story |
+| Regional LangSmith endpoint | API keys are region-specific; AWS US keys fail on the default GCP US host | Defaulting to `api.smith.langchain.com` silently drops traces |
 
 ## Phase outputs
 

@@ -55,8 +55,8 @@ interface TechniqueEntry {
         />
       } @else if (status() === 'empty') {
         <app-empty-state
-          title="No techniques for this window"
-          detail="Widen the focus window or Refresh after evidence is available."
+          title="No techniques for this investigation"
+          detail="Refresh after evidence is available."
         />
       } @else if (!techniques().length) {
         <app-empty-state

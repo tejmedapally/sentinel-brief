@@ -1,6 +1,6 @@
 # Data Flow Diagrams
 
-**Feature:** 001-incident-investigation · **Updated:** 2026-12-16 (dual LangGraphs, citation resolver, 5-tab Brief stage, chat deep-links)
+**Feature:** 001-incident-investigation · **Updated:** 2026-12-23 (two-phase build: sanitize → canonical parse → correlate/gaps → ATT&CK → dossier verify; chat hydrates the cached dossier)
 
 These DFDs separate **continuous telemetry** (SIEM) from **investigation sessions** (Sentinel Brief). Chat never re-correlates the full pack on every message.
 
@@ -58,31 +58,33 @@ flowchart TB
 
 ---
 
-## 2. Investigation build (detail) — includes time window
+## 2. Investigation build (detail)
 
 ```mermaid
 flowchart LR
-  TRIG[Trigger] --> ING[ingest_parse<br/>resolve focus ± pad · strip note · integrity]
-  ING --> CORR[correlate<br/>incidents · chronology · origins · blast · gaps]
-  CORR --> ATK[enrich_attack<br/>ATT&CK STIX catalogue + technique lookup]
-  ATK --> ENR[enrich_siem<br/>auto MCP enrichment if gaps exist]
-  ENR --> PERS[persist<br/>InvestigationState + evidence_hash + workflow_trace]
+  TRIG[Trigger] --> ING[ingest_sanitize<br/>strip note · SHA-256 · keep every event]
+  ING --> PARSE[parse_normalize<br/>OCSF/ECS CanonicalEvent · UTC sort]
+  PARSE --> CORR[correlate<br/>NetworkX actor/host/IP graph]
+  CORR --> BLAST[blast_gaps<br/>connected components · data components]
+  BLAST --> ATK[enrich_attack<br/>pySigma match · bounded STIX lookup]
+  ATK --> SYN[synthesize_dossier<br/>LLM structured timeline/blast/gaps]
+  SYN --> VERD[verify_dossier<br/>EVT/T-ID + exfil disclaimer · max 2 retries]
+  VERD --> PERS[persist<br/>investigation_dossier.json + CanonicalEvent index]
   PERS --> UI[Five tabs + chat]
 ```
 
-| Trigger | Window used |
+| Trigger | What is processed |
 |---------|-------------|
-| UI open (first load) | Focus = pack `collection_window_*` (pad no-op at edges) |
-| UI change time range | Focus = user `window_*`; **query** = focus ± `context_pad_minutes` (default 60), clamped → **rebuild** |
-| UI Refresh | Same focus + pad → **rebuild** |
-| Alert / case webhook | Alert time ± policy lookback/lookforward (same pad idea); entity filters |
-| Schedule | Active case windows / last N hours per policy |
+| UI open (first load) | Every event in the selected incident pack |
+| UI Refresh | Same pack, rebuilt |
+| Alert / case webhook | Production later: case events (not in v1 take-home) |
+| Schedule | Production later |
 
-**Focus vs query:** UI shows the selected focus; ingest/correlation use the padded query window. Evidence only in the pad is labeled `in_context_pad`.
+**Display times:** Brief shows start/end from pack `collection_window_*` when present, otherwise first and last event timestamps. Those times do not filter ingest.
 
-**Empty window:** state is empty; product shows no invented findings.
+**Empty pack:** state is empty; product shows no invented findings.
 
-**Missed attacks:** correlation produces findings with `origin: investigation` (or `both` when an alert also covers them). That is where Brief surfaces what detections missed — during **build**, not during chat.
+**Missed attacks:** correlation produces findings with `origin: investigation` from the pack events. That is where Brief surfaces what detections missed — during **build**, not during chat.
 
 ---
 
@@ -97,15 +99,16 @@ flowchart TB
   UI --> RES[POST /investigations/citations/resolve<br/>inline SIEM fields + floating overlay]
   RES --> EV[(Loaded evidence)]
   UI --> CHAT[POST /chat]
-  CHAT --> PACK[pack: active incident slice<br/>+ role template v1.1.3]
-  PACK --> CACHE
-  PACK --> AGENT[agent: Bedrock Claude Sonnet]
-  AGENT <-->|bounded ReAct<br/>max 4 rounds| TOOLS[tools: read-only MCP<br/>search_events · get_event<br/>list_alerts · lookup_attack_technique]
-  AGENT --> VER[verify: fail-closed structured + inline<br/>EVT / ALT / T-ID gate]
+  CHAT --> HYD[hydrate: cached dossier<br/>+ canonical event index]
+  HYD --> CACHE
+  HYD --> ROUTE[route: high-level vs drill-down]
+  ROUTE --> AGENT[agent: Bedrock Claude Sonnet]
+  AGENT <-->|drill-down only<br/>max 4 rounds| TOOLS[tools: read-only MCP<br/>search_events · get_event<br/>lookup_attack_technique · get_graph_slice]
+  AGENT --> VER[verify: fail-closed structured + inline<br/>EVT / T-ID gate]
   VER -->|retry ≤1 with feedback| AGENT
   VER -->|valid| UI
   VER -->|invalid after retry → HTTP 422| UI
-  UI --> P[Brief Chronology · Blast · Provenance · ATT&CK · Gaps]
+  UI --> P[Brief Chronology · Blast · ATT&CK · Gaps]
   P --> CACHE
 ```
 
@@ -115,16 +118,12 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-  PACK[siem_logs_with_scenarios.json] --> API[FastAPI build]
-  MOCK[siem_enrichment_mock.json] --> MCP[MCP evidence tools]
+  PACK[siem_logs.json] --> API[FastAPI build]
   ATK[Bundled ATT&CK STIX] --> API
-  UI[Angular · time-range control] -->|window_start / window_end| API
-  API --> FILT[Filter by window]
-  FILT --> CORR[Correlate + origins]
-  CORR --> GAP{Gaps?}
-  GAP -->|auto| MCP
-  MCP --> CORR
-  GAP -->|done| STATE[(DynamoDB InvestigationState + TTL)]
+  UI[Angular · investigation dropdown] -->|pack_name · open · Refresh| API
+  API --> ING[Sanitize + canonical parse]
+  ING --> CORR[Seed + chain correlate + data-component gaps]
+  CORR --> STATE[(DynamoDB InvestigationState + TTL)]
   STATE --> UI
   UI -->|chat| LG[LangGraph narrate + verify]
   LG --> BED[Bedrock]
@@ -134,11 +133,9 @@ flowchart TB
 | Production concept | v1 substitute |
 |--------------------|---------------|
 | Live SIEM store | Packaged JSON evidence |
-| Alert webhook / schedule | UI open · Refresh · time-window change |
-| Enrichment SIEM API | Mock fixture via MCP |
+| Alert webhook / schedule | UI open · Refresh |
 | Durable InvestigationState store | **DynamoDB on-demand** (+ TTL cache) in AWS; **DynamoDB Local** (`docker-compose.yml`, `DYNAMODB_ENDPOINT_URL=http://localhost:8001`) locally |
 | Chat narrator | **Amazon Bedrock** (`us.anthropic.claude-sonnet-4-6`) with bounded ReAct MCP tools |
-| Notify analyst | In-app enrichment notice (+ SNS in full prod) |
 | Job queue | Optional later — EventBridge → SQS → worker |
 
-**Swap seam:** MCP evidence tools (`search_events`, `list_alerts`, `query_siem_enrichment`) — production points these at the live SIEM API without changing chat/panels.
+**Swap seam:** MCP evidence tools (`search_events`, `get_event`, `lookup_attack_technique`) — production points these at the live SIEM API without changing chat/panels. A later SIEM JSON is cached as a second investigation.

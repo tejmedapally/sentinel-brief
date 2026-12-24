@@ -67,6 +67,11 @@ import { SOURCE_LEGEND } from '../source';
     .legend__label {
       text-transform: lowercase;
     }
+
+    :host-context(.workspace__chrome) .legend,
+    :host-context(.workspace__chrome) .legend__title {
+      color: #d6e6ff;
+    }
   `,
 })
 export class SourceLegendComponent {

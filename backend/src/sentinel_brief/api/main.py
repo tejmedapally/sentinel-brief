@@ -11,11 +11,16 @@ from sentinel_brief.api.routes_auth import router as auth_router
 from sentinel_brief.api.routes_chat import router as chat_router
 from sentinel_brief.api.routes_investigations import router as investigations_router
 from sentinel_brief.auth import ensure_seeded
+from sentinel_brief.observability.langsmith import (
+    configure_langsmith,
+    langsmith_enabled,
+)
 from sentinel_brief.storage import ensure_tables
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    configure_langsmith()
     ensure_tables()
     ensure_seeded()
     yield
@@ -46,4 +51,7 @@ app.include_router(chat_router)
 
 @app.get("/health", tags=["ops"])
 def health() -> dict[str, str]:
-    return {"status": "ok"}
+    return {
+        "status": "ok",
+        "langsmith": "enabled" if langsmith_enabled() else "disabled",
+    }

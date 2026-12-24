@@ -7,33 +7,22 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from typing import Any
 
+from sentinel_brief.attack.behaviors import phase_for_event
+from sentinel_brief.correlate.entities import (
+    event_hosts,
+    event_users,
+    field_text,
+    parse_networks,
+)
 from sentinel_brief.models import (
     Citation,
     CitationRefType,
     EvidenceEvent,
-    SourceAlert,
     TimelineEntry,
     TimelinePhase,
 )
-
-# Event-name → default phase (overridden by raw_fields heuristics below).
-_EVENT_PHASE: dict[str, TimelinePhase] = {
-    "failed_logon": TimelinePhase.CREDENTIAL_ACCESS,
-    "user_logon": TimelinePhase.INITIAL_ACCESS,
-    "user_logoff": TimelinePhase.UNMAPPED,
-    "process_create": TimelinePhase.EXECUTION,
-    "process_access": TimelinePhase.CREDENTIAL_ACCESS,
-    "service_create": TimelinePhase.PERSISTENCE,
-    "service_delete": TimelinePhase.DEFENSE_EVASION,
-    "network_connection": TimelinePhase.COMMAND_AND_CONTROL,
-    "file_download": TimelinePhase.COLLECTION,
-    "file_upload": TimelinePhase.EXFILTRATION,
-    "file_share": TimelinePhase.COLLECTION,
-    "file_view": TimelinePhase.DISCOVERY,
-    "file_create": TimelinePhase.EXECUTION,
-    "file_delete": TimelinePhase.DEFENSE_EVASION,
-}
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -42,86 +31,24 @@ def _as_utc(dt: datetime) -> datetime:
     return dt.astimezone(UTC)
 
 
-def _event_text(event: EvidenceEvent) -> str:
-    parts = [event.event_name, str(event.raw_fields.get("process_name") or "")]
-    for key in (
-        "command_line",
-        "parent_process",
-        "service_name",
-        "service_path",
-        "target_process",
-        "logon_type",
-        "file_name",
-        "user_agent",
-    ):
-        val = event.raw_fields.get(key)
-        if val is not None:
-            parts.append(str(val))
-    return " ".join(parts).lower()
-
-
 def _host_hint(event: EvidenceEvent) -> str | None:
-    for key in ("hostname", "source_host", "dest_host", "src_host", "dst_host"):
-        val = event.raw_fields.get(key)
-        if val:
-            return str(val)
-    return None
+    hosts = event_hosts(event)
+    return hosts[0] if hosts else None
 
 
 def _user_hint(event: EvidenceEvent) -> str | None:
-    for key in ("username", "user", "account"):
-        val = event.raw_fields.get(key)
-        if val:
-            return str(val)
-    return None
+    users = event_users(event)
+    return users[0] if users else None
 
 
-def assign_phase(event: EvidenceEvent) -> TimelinePhase:
-    """Deterministic phase for a single event (no LLM)."""
-    name = event.event_name.lower()
-    blob = _event_text(event)
-    raw = event.raw_fields
-
-    if name == "process_access" and "lsass" in blob:
-        return TimelinePhase.CREDENTIAL_ACCESS
-    if name == "service_create" and ("psexesvc" in blob or "psexec" in blob):
-        return TimelinePhase.LATERAL_MOVEMENT
-    if name == "process_create":
-        if any(tok in blob for tok in (" -enc", " -e ", "frombase64", "encodedcommand")):
-            return TimelinePhase.DEFENSE_EVASION
-        if "powershell" in blob or "cmd.exe" in blob or "wscript" in blob:
-            return TimelinePhase.EXECUTION
-        if "mimikatz" in blob or "procdump" in blob:
-            return TimelinePhase.CREDENTIAL_ACCESS
-    if name == "user_logon":
-        logon = str(raw.get("logon_type") or "").lower()
-        if logon in {"remote_interactive", "network", "remote"}:
-            return TimelinePhase.LATERAL_MOVEMENT
-        return TimelinePhase.INITIAL_ACCESS
-    if name == "failed_logon":
-        return TimelinePhase.CREDENTIAL_ACCESS
-    if name == "network_connection":
-        dst_port = raw.get("dst_port")
-        try:
-            port = int(dst_port) if dst_port is not None else None
-        except (TypeError, ValueError):
-            port = None
-        if port in {22, 23, 3389, 445, 135, 139}:
-            return TimelinePhase.LATERAL_MOVEMENT
-        return TimelinePhase.COMMAND_AND_CONTROL
-    if name == "file_upload":
-        return TimelinePhase.EXFILTRATION
-    if name in {"file_download", "file_share"}:
-        return TimelinePhase.COLLECTION
-    if name == "file_view":
-        return TimelinePhase.DISCOVERY
-    if name in {"file_delete", "service_delete"}:
-        # Indicator removal / artifact cleanup maps to ATT&CK Defense Evasion.
-        return TimelinePhase.DEFENSE_EVASION
-    if name == "user_logoff":
-        return TimelinePhase.UNMAPPED
-
-    return _EVENT_PHASE.get(name, TimelinePhase.UNMAPPED)
+def assign_phase(
+    event: EvidenceEvent,
+    *,
+    metadata: dict[str, Any] | None = None,
+) -> TimelinePhase:
+    """Deterministic ATT&CK tactic for a single event (no LLM)."""
+    networks = parse_networks((metadata or {}).get("known_internal_subnets"))
+    return phase_for_event(event, networks=networks)
 
 
 def _citation_for_event(event: EvidenceEvent) -> Citation:
@@ -130,19 +57,6 @@ def _citation_for_event(event: EvidenceEvent) -> Citation:
         ref_id=event.event_id,
         source_type=event.source_type,
         timestamp=_as_utc(event.timestamp),
-        in_context_pad=event.in_context_pad,
-    )
-
-
-def _citation_for_alert(alert: SourceAlert) -> Citation | None:
-    if alert.timestamp is None:
-        return None
-    return Citation(
-        ref_type=CitationRefType.ALERT,
-        ref_id=alert.alert_id,
-        source_type=None,
-        timestamp=_as_utc(alert.timestamp),
-        in_context_pad=alert.in_context_pad,
     )
 
 
@@ -161,7 +75,7 @@ _PHASE_EXEC_NOUN: dict[TimelinePhase, str] = {
     TimelinePhase.EXFILTRATION: "exfiltration",
     TimelinePhase.COMMAND_AND_CONTROL: "command and control",
     TimelinePhase.IMPACT: "impact",
-    TimelinePhase.UNMAPPED: "unmapped activity",
+    TimelinePhase.UNMAPPED: "cited chain activity with no ATT&CK technique evidenced",
 }
 
 
@@ -170,9 +84,8 @@ def _process_lineage_hint(events: list[EvidenceEvent]) -> str:
     pairs: list[str] = []
     seen: set[str] = set()
     for event in events:
-        raw = event.raw_fields or {}
-        parent = str(raw.get("parent_process") or "").strip()
-        child = str(raw.get("process_name") or "").strip()
+        parent = field_text(event, "parent_process")
+        child = field_text(event, "process_name")
         if not parent and not child:
             continue
         if parent and child:
@@ -261,12 +174,12 @@ def build_timeline(
     *,
     incident_id: str,
     events: Sequence[EvidenceEvent],
-    alerts: Sequence[SourceAlert] | None = None,
+    metadata: dict[str, Any] | None = None,
 ) -> list[TimelineEntry]:
     """
     Build a chronological, phase-collapsed timeline for one incident.
 
-    - Every entry has ≥1 citation to real event_id / alert_id values from inputs.
+    - Every entry has ≥1 citation to real event_id values from inputs.
     - Adjacent same-phase events collapse into one entry.
     - Empty input → empty timeline (calm empty state upstream).
     """
@@ -276,12 +189,11 @@ def build_timeline(
         return []
 
     ordered = sorted(events, key=lambda e: (_as_utc(e.timestamp), e.event_id))
-    alerts_list = list(alerts or [])
 
     # One bucket per observed phase; narrative order = first event time in that phase.
     by_phase: dict[TimelinePhase, list[EvidenceEvent]] = {}
     for event in ordered:
-        phase = assign_phase(event)
+        phase = assign_phase(event, metadata=metadata)
         by_phase.setdefault(phase, []).append(event)
 
     buckets = sorted(
@@ -291,15 +203,7 @@ def build_timeline(
 
     entries: list[TimelineEntry] = []
     for order, (phase, bucket_events) in enumerate(buckets):
-        event_ids = {e.event_id for e in bucket_events}
         citations: list[Citation] = [_citation_for_event(e) for e in bucket_events]
-
-        for alert in alerts_list:
-            related = set(alert.related_event_ids)
-            if related & event_ids:
-                alert_cite = _citation_for_alert(alert)
-                if alert_cite is not None:
-                    citations.append(alert_cite)
 
         seen: set[tuple[str, str]] = set()
         unique: list[Citation] = []

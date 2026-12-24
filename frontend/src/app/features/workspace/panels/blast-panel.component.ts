@@ -43,8 +43,8 @@ import { EmptyStateComponent } from '../empty-state.component';
         />
       } @else if (status() === 'empty') {
         <app-empty-state
-          title="No blast radius for this window"
-          detail="Widen the focus window or Refresh after evidence is available."
+          title="No blast radius for this investigation"
+          detail="Refresh after evidence is available."
         />
       } @else if (!items().length) {
         <app-empty-state
@@ -67,7 +67,6 @@ import { EmptyStateComponent } from '../empty-state.component';
                         class="blast__item"
                         role="option"
                         [class.blast__item--active]="isSelected(item)"
-                        [class.blast__item--pad]="hasPad(item)"
                         [attr.aria-selected]="isSelected(item)"
                         (click)="selectEntity(item)"
                       >
@@ -94,7 +93,6 @@ import { EmptyStateComponent } from '../empty-state.component';
                         class="blast__item"
                         role="option"
                         [class.blast__item--active]="isSelected(item)"
-                        [class.blast__item--pad]="hasPad(item)"
                         [attr.aria-selected]="isSelected(item)"
                         (click)="selectEntity(item)"
                       >
@@ -226,10 +224,6 @@ import { EmptyStateComponent } from '../empty-state.component';
     .blast__item--active {
       border-color: color-mix(in srgb, var(--sb-color-accent) 40%, transparent);
       background: color-mix(in srgb, var(--sb-color-accent) 14%, transparent);
-    }
-
-    .blast__item--pad {
-      border-style: dashed;
     }
 
     .blast__item-name {
@@ -383,10 +377,6 @@ export class BlastPanelComponent {
   isSelected(item: BlastRadiusItemDto): boolean {
     const sel = this.selectedItem();
     return !!sel && this.entityKey(sel) === this.entityKey(item);
-  }
-
-  hasPad(item: BlastRadiusItemDto): boolean {
-    return item.citations.some((c) => c.in_context_pad);
   }
 
   selectEntity(item: BlastRadiusItemDto): void {

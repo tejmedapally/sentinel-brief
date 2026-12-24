@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from sentinel_brief.models import Incident, InvestigationState, SourceAlert
+from sentinel_brief.models import Incident, InvestigationState
 
 
-def _allowed_refs(incident: Incident, alerts: list[SourceAlert]) -> set[tuple[str, str]]:
+def _allowed_refs(incident: Incident) -> set[tuple[str, str]]:
     allowed: set[tuple[str, str]] = set()
     for entry in incident.timeline:
         for cite in entry.citations:
@@ -19,14 +19,6 @@ def _allowed_refs(incident: Incident, alerts: list[SourceAlert]) -> set[tuple[st
     for item in incident.blast_radius:
         for cite in item.citations:
             allowed.add((cite.ref_type.value, cite.ref_id))
-    incident_alert_ids = set(incident.alert_ids)
-    for alert in alerts:
-        if alert.alert_id in incident_alert_ids:
-            allowed.add(("alert", alert.alert_id))
-            for eid in alert.related_event_ids:
-                allowed.add(("event", eid))
-    for aid in incident_alert_ids:
-        allowed.add(("alert", aid))
     return allowed
 
 
@@ -39,17 +31,6 @@ def pack_active_context(
     incident = next((i for i in state.incidents if i.incident_id == incident_id), None)
     if incident is None:
         raise ValueError(f"Unknown incident_id: {incident_id}")
-
-    scoped_alerts = [
-        a
-        for a in state.all_alerts
-        if a.alert_id in set(incident.alert_ids) or not incident.alert_ids
-    ]
-    # Prefer alerts explicitly on the incident; if none, keep empty list.
-    if incident.alert_ids:
-        scoped_alerts = [a for a in state.all_alerts if a.alert_id in set(incident.alert_ids)]
-    else:
-        scoped_alerts = []
 
     techniques = []
     seen: set[str] = set()
@@ -70,13 +51,9 @@ def pack_active_context(
         "investigation_id": state.investigation_id,
         "active_incident_id": incident_id,
         "window": {
-            "focus_start": state.window_start.isoformat(),
-            "focus_end": state.window_end.isoformat(),
-            "query_start": state.query_start.isoformat(),
-            "query_end": state.query_end.isoformat(),
-            "context_pad_minutes": state.context_pad_minutes,
+            "start": state.window_start.isoformat(),
+            "end": state.window_end.isoformat(),
         },
-        "enrichment_notice": state.enrichment_notice,
         "attack_catalogue_version": state.attack_catalogue_version,
         "incident": {
             "incident_id": incident.incident_id,
@@ -95,7 +72,6 @@ def pack_active_context(
                             "ref_id": c.ref_id,
                             "timestamp": c.timestamp.isoformat(),
                             "source_type": c.source_type.value if c.source_type else None,
-                            "in_context_pad": c.in_context_pad,
                         }
                         for c in e.citations
                     ],
@@ -140,26 +116,15 @@ def pack_active_context(
                     "gap_id": g.gap_id,
                     "description": g.description,
                     "limits_confidence_for": g.limits_confidence_for,
-                    "enrichment_outcome": g.enrichment_outcome.value,
                 }
                 for g in incident.gaps
-            ],
-            "alerts": [
-                {
-                    "alert_id": a.alert_id,
-                    "name": a.name,
-                    "severity": a.severity,
-                    "related_event_ids": a.related_event_ids,
-                    "timestamp": a.timestamp.isoformat() if a.timestamp else None,
-                }
-                for a in scoped_alerts
             ],
             "techniques": techniques,
         },
         "allowed_citations": sorted(
             [
                 {"ref_type": rt, "ref_id": rid}
-                for rt, rid in _allowed_refs(incident, list(state.all_alerts))
+                for rt, rid in _allowed_refs(incident)
             ],
             key=lambda x: (x["ref_type"], x["ref_id"]),
         ),

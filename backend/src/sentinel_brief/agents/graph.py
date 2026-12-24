@@ -1,4 +1,4 @@
-"""LangGraph chat: pack IR → bounded Bedrock ReAct MCP tool loop → fail-closed verify (+1 retry)."""
+"""LangGraph chat: hydrate → route → bounded Bedrock ReAct MCP tool loop → fail-closed verify (+1 retry)."""
 
 from __future__ import annotations
 
@@ -8,16 +8,30 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Literal, TypedDict
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
+from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, StateGraph
 
+from sentinel_brief.agents.brief_answer import compact_chat_answer
 from sentinel_brief.agents.context import pack_active_context, pack_context_json
+from sentinel_brief.agents.intent import infer_panel_focus, route_persona
 from sentinel_brief.agents.prompts.loader import load_role_template
 from sentinel_brief.agents.tools import get_chat_tool_map, get_chat_tools
 from sentinel_brief.agents.workflow_trace import step
 from sentinel_brief.config import get_settings
-from sentinel_brief.guardrails.citations import CitationVerifyError, verify_assistant_citations
+from sentinel_brief.correlate.dossier_store import load_persisted_dossier
+from sentinel_brief.guardrails.citations import (
+    CitationVerifyError,
+    verify_assistant_citations,
+)
 from sentinel_brief.guardrails.tool_guards import sanitize_tool_payload
+from sentinel_brief.mcp_evidence.store import get_evidence_pack
 from sentinel_brief.models import (
     ChatRole,
     ChatTurn,
@@ -27,6 +41,7 @@ from sentinel_brief.models import (
     PanelFocus,
     UserRole,
 )
+from sentinel_brief.observability.langsmith import investigation_trace_context
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +92,8 @@ class ChatGraphState(TypedDict, total=False):
     context_json: str
     # Opaque: InvestigationState for verify node (not serialized to LLM)
     investigation_state: InvestigationState
+    routing: dict[str, str]
+    canonical_event_index: dict[str, Any]
     template_id: str
     template_version: str
     messages: list[BaseMessage]
@@ -115,23 +132,37 @@ def _invoke_bedrock_turn(
     return AIMessage(content=_extract_message_text(getattr(result, "content", result)))
 
 
-def _node_pack(state: ChatGraphState) -> ChatGraphState:
+def _node_hydrate(state: ChatGraphState) -> ChatGraphState:
     trace = list(state.get("workflow_trace") or [])
-    context = state.get("context") or {}
+    context = dict(state.get("context") or {})
+    pack = get_evidence_pack()
+    frozen = load_persisted_dossier() or {}
+    event_index = dict(frozen.get("canonical_events") or {})
+    if not event_index:
+        event_index = {
+            event.event_id: (
+                event.canonical_event.model_dump(mode="json")
+                if event.canonical_event is not None
+                else dict(event.canonical or {})
+            )
+            for event in pack.events
+        }
     trace.append(
         step(
-            "pack",
-            tools=["pack_active_context"],
-            detail="Pack structured InvestigationState IR for active incident",
+            "hydrate",
+            tools=["pack_active_context", "frozen_dossier", "canonical_event_index"],
+            detail="Load frozen dossier and indexed CanonicalEvents into LangGraph memory",
             counts={
                 "allowed_citations": len(context.get("allowed_citations") or []),
                 "timeline": len((context.get("incident") or {}).get("timeline") or []),
+                "canonical_events": len(event_index),
             },
         )
     )
     return {
         "context": context,
-        "context_json": state.get("context_json") or "{}",
+        "canonical_event_index": event_index,
+        "context_json": state.get("context_json") or json.dumps(context, indent=2, default=str),
         "messages": [],
         "tool_rounds": 0,
         "pending_tool_calls": False,
@@ -143,6 +174,28 @@ def _node_pack(state: ChatGraphState) -> ChatGraphState:
     }
 
 
+def _node_route(state: ChatGraphState) -> ChatGraphState:
+    if state.get("error"):
+        return {}
+    trace = list(state.get("workflow_trace") or [])
+    role = UserRole(state["role"])
+    routing = route_persona(role, state.get("question") or "")
+    trace.append(
+        step(
+            "route",
+            tools=["route_persona"],
+            detail=(
+                f"Persona {routing['persona']} · {routing['query_type']} · "
+                f"{routing['depth']} depth"
+            ),
+        )
+    )
+    return {
+        "routing": routing,
+        "workflow_trace": trace,
+    }
+
+
 def _node_agent(state: ChatGraphState) -> ChatGraphState:
     trace = list(state.get("workflow_trace") or [])
     role = UserRole(state["role"])
@@ -151,10 +204,19 @@ def _node_agent(state: ChatGraphState) -> ChatGraphState:
 
     if not messages:
         safe_context = sanitize_tool_payload(json.loads(state.get("context_json") or "{}"))
+        routing = state.get("routing") or {}
+        routing_line = ""
+        if routing:
+            routing_line = (
+                f"Response routing: persona={routing.get('persona')}; "
+                f"query_type={routing.get('query_type')}; "
+                f"depth={routing.get('depth')}.\n\n"
+            )
         messages = [
             SystemMessage(content=template.body),
             HumanMessage(
                 content=(
+                    f"{routing_line}"
                     f"User question:\n{state['question']}\n\n"
                     f"Investigation context (JSON):\n{json.dumps(safe_context, indent=2)}"
                 )
@@ -167,7 +229,7 @@ def _node_agent(state: ChatGraphState) -> ChatGraphState:
             HumanMessage(
                 content=(
                     f"Your previous JSON response failed verification: {verify_feedback}\n"
-                    "Fix the issue using ONLY allowed event/alert IDs from allowed_citations "
+                    "Fix the issue using ONLY allowed event IDs from allowed_citations "
                     "and ATT&CK technique IDs mapped to the active incident. "
                     "Return ONLY the corrected JSON object."
                 )
@@ -175,8 +237,23 @@ def _node_agent(state: ChatGraphState) -> ChatGraphState:
         )
 
     tool_rounds = int(state.get("tool_rounds") or 0)
-    allow_tools = tool_rounds < MAX_TOOL_ROUNDS and not verify_feedback
-    if not allow_tools and tool_rounds >= MAX_TOOL_ROUNDS and not verify_feedback:
+    routing = state.get("routing") or {}
+    high_level = routing.get("path") == "high_level"
+    allow_tools = (
+        not high_level and tool_rounds < MAX_TOOL_ROUNDS and not verify_feedback
+    )
+    if high_level and not verify_feedback:
+        messages.append(
+            HumanMessage(
+                content=(
+                    "This is a high-level query. Answer from the frozen dossier only. "
+                    "Do not call evidence tools. If a coverage gap applies, say so explicitly. "
+                    "If the question asks for an executive or board summary, name at least "
+                    "one affected hostname and include the word host, phase, or ATT&CK."
+                )
+            )
+        )
+    elif not allow_tools and tool_rounds >= MAX_TOOL_ROUNDS and not verify_feedback:
         messages.append(
             HumanMessage(
                 content="Tool call budget reached. Return only the final JSON response now."
@@ -356,6 +433,52 @@ def _node_verify(state: ChatGraphState) -> ChatGraphState:
             require_non_empty=True,
             message=message,
         )
+        incident = next((item for item in inv.incidents if item.incident_id == incident_id), None)
+        if incident is not None:
+            gap_ids = {gap.gap_id for gap in incident.gaps}
+            blob = message.lower()
+            has_disclaimer = any(
+                token in blob
+                for token in (
+                    "cannot confirm",
+                    "not confirmed",
+                    "unconfirmed",
+                    "gap",
+                    "no matching",
+                )
+            )
+            if (
+                "GAP-EXFIL-EGRESS" in gap_ids
+                and "confirm" in blob
+                and "exfil" in blob
+                and not has_disclaimer
+            ):
+                raise CitationVerifyError(
+                    "Answer claims confirmed exfiltration without the egress gap disclaimer"
+                )
+    except CitationVerifyError as exc:
+        return _fail_or_retry(str(exc))
+
+    role = UserRole(state["role"])
+    message, citations = compact_chat_answer(
+        state=inv,
+        incident_id=incident_id,
+        role=role,
+        question=state.get("question") or "",
+        message=message,
+        citations=citations,
+    )
+    try:
+        citations = verify_assistant_citations(
+            state=inv,
+            incident_id=incident_id,
+            raw_citations=[
+                {"ref_type": cite.ref_type.value, "ref_id": cite.ref_id}
+                for cite in citations
+            ],
+            require_non_empty=True,
+            message=message,
+        )
     except CitationVerifyError as exc:
         return _fail_or_retry(str(exc))
 
@@ -363,17 +486,18 @@ def _node_verify(state: ChatGraphState) -> ChatGraphState:
         step(
             "verify",
             tools=["verify_assistant_citations"],
-            detail="Citations and inline EVT/ALT/T-ID references verified against InvestigationState",
+            detail="Citations and inline EVT/ALT/T-ID references verified against the hydrated dossier",
             counts={"citations": len(citations)},
         )
     )
     focus_target = draft.get("focus_target")
     if focus_target is not None and not isinstance(focus_target, dict):
         focus_target = None
+    panel_focus = infer_panel_focus(state.get("question") or "") or draft.get("panel_focus")
     return {
         "message": message,
         "citations": citations,
-        "panel_focus": draft.get("panel_focus"),
+        "panel_focus": panel_focus,
         "focus_target": focus_target,
         "verify_feedback": None,
         "workflow_trace": trace,
@@ -387,13 +511,15 @@ def _route_after_verify(state: ChatGraphState) -> Literal["agent", "__end__"]:
 
 def build_chat_graph():
     graph = StateGraph(ChatGraphState)
-    graph.add_node("pack", _node_pack)
+    graph.add_node("hydrate", _node_hydrate)
+    graph.add_node("route", _node_route)
     graph.add_node("agent", _node_agent)
     graph.add_node("tools", _node_tools)
     graph.add_node("verify", _node_verify)
 
-    graph.set_entry_point("pack")
-    graph.add_edge("pack", "agent")
+    graph.set_entry_point("hydrate")
+    graph.add_edge("hydrate", "route")
+    graph.add_edge("route", "agent")
     graph.add_conditional_edges(
         "agent",
         _route_after_agent,
@@ -405,10 +531,11 @@ def build_chat_graph():
         _route_after_verify,
         {"agent": "agent", END: END},
     )
-    return graph.compile()
+    return graph.compile(checkpointer=_CHECKPOINTER)
 
 
 _GRAPH = None
+_CHECKPOINTER = MemorySaver()
 
 
 def get_chat_graph():
@@ -445,8 +572,9 @@ def run_chat_with_trace(
     user_role: UserRole,
     message: str,
     incident_id: str | None = None,
+    user_id: str | None = None,
 ) -> ChatResult:
-    """Execute pack → Bedrock ReAct MCP tool loop → verify (+1 retry, fail closed)."""
+    """Execute hydrate → route → optional retrieval → grounded synthesis → verify."""
     if not message or not str(message).strip():
         raise ValueError("message is required")
     if not state.incidents:
@@ -462,19 +590,34 @@ def run_chat_with_trace(
     context_json = pack_context_json(state, incident_id=active)
     template = load_role_template(user_role)
 
-    result = get_chat_graph().invoke(
-        {
-            "question": message.strip(),
-            "role": user_role.value,
-            "incident_id": active,
-            "context": context,
-            "context_json": context_json,
-            "investigation_state": state,
-            "template_id": template.template_id,
-            "template_version": template.template_version,
-            "workflow_trace": [],
-        }
-    )
+    with investigation_trace_context(
+        user_id=user_id,
+        role=user_role.value,
+        template_id=template.template_id,
+        template_version=template.template_version,
+        incident_id=active,
+        investigation_id=state.investigation_id,
+        tags=["chat", user_role.value],
+        extra={"workflow": "chat_graph"},
+    ):
+        result = get_chat_graph().invoke(
+            {
+                "question": message.strip(),
+                "role": user_role.value,
+                "incident_id": active,
+                "context": context,
+                "context_json": context_json,
+                "investigation_state": state,
+                "template_id": template.template_id,
+                "template_version": template.template_version,
+                "workflow_trace": [],
+            },
+            config={
+                "configurable": {
+                    "thread_id": f"{state.investigation_id}:{active}:{user_role.value}"
+                }
+            },
+        )
 
     trace = list(result.get("workflow_trace") or [])
     if result.get("error"):

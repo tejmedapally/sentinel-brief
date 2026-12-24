@@ -1,9 +1,13 @@
 <!--
 Sync Impact Report
-- Version change: 1.5.1 → 1.5.2 (PATCH: roles reduced to soc_analyst + ciso per assignment)
-- Removed: incident_responder role (containment questions answered under soc_analyst)
-- Spec + engineering-standards updated in lockstep
-- Deferred TODOs: none
+- Version change: 2.0.0 → 2.1.0 (MINOR: Phase 2 chat-answer rules and LangSmith runtime configuration)
+- Modified principles: III. Two-Phase Investigation Pipeline; VIII. Observability with LangSmith
+- Added: concise question-specific chat answers; regional LANGSMITH_ENDPOINT; tracing stays off
+  without a key; /health reports langsmith enabled|disabled
+- Removed: none
+- Spec + plan + engineering-standards updated in lockstep
+- Deferred TODOs: auto-enrichment (Principle XI / spec FR-015) remains specified and is not
+  currently wired in the live investigation path
 -->
 
 # Sentinel Brief Constitution
@@ -14,8 +18,8 @@ Plans MUST satisfy this constitution; use the standards doc for implementation g
 ## Quick Brief
 
 Sentinel Brief is an agentic incident-investigation product for security operations. Given SIEM
-events and source-system alerts, it produces a **cited** attack timeline, MITRE ATT&CK mapping,
-and blast-radius assessment.
+events, it produces a **cited** attack timeline, MITRE ATT&CK mapping, and blast-radius
+assessment.
 
 **Bar:** outputs are suitable for escalation to leadership and legal review — every claim cites
 evidence; an explicit “cannot confirm” is required when evidence is missing.
@@ -31,8 +35,8 @@ web and agent systems per [`docs/engineering-standards.md`](../../docs/engineeri
 (CCAR-P-aligned practices).
 
 **v1 data:** Primary evidence is the synthetic Meridian Health Partners SIEM export in-repo
-(`data/siem_logs_with_scenarios.json`). Treat it as regulated healthcare telemetry for handling
-rules even though it is synthetic.
+(`data/siem_logs.json`). Treat it as regulated healthcare telemetry for handling
+rules even though it is synthetic. A later SIEM JSON is a second investigation.
 
 ---
 
@@ -40,7 +44,7 @@ rules even though it is synthetic.
 
 ### I. Evidence-Cited Claims (NON-NEGOTIABLE)
 
-- Every factual claim MUST cite `event_id` or `alert_id` with source type and timestamp.
+- Every factual claim MUST cite `event_id` with source type and timestamp.
 - Cited IDs MUST exist in loaded evidence (primary export + enrichment returned for that run).
 - ATT&CK mappings MUST include technique ID + name from the loaded catalogue (evidenced or inferred).
 
@@ -49,27 +53,64 @@ rules even though it is synthetic.
 - Insufficient evidence ⇒ state the gap; never invent facts.
 - Findings MUST include confidence (`confirmed` | `likely` | `possible`) and a reason.
 - Coverage gaps MUST be first-class output.
+- Unconfirmed exfiltration or egress claims MUST carry an explicit gap disclaimer.
 
-### III. Deterministic Correlation, LLM Synthesis
+### III. Two-Phase Investigation Pipeline
 
-- Ingest/parse/correlate/timeline/ATT&CK lookup MUST be deterministic code.
-- Orchestration MUST use LangGraph; Claude on Bedrock may synthesize only from supplied
-  structured findings and citations.
-- Evidence and related capabilities MUST be exposed through MCP (and/or consumed via MCP) with
-  a small set of named agents, structured state handoffs, and eval coverage per agent.
-- Pipeline MUST be inspectable: ingest → parse → correlate → ATT&CK enrich → synthesise →
-  verify → answer.
+Phase 1 (batch compilation) MUST be an inspectable LangGraph:
 
-### IV. Source Alert Preservation and Finding Provenance (NON-NEGOTIABLE)
+`ingest_sanitize → parse_normalize → correlate → blast_gaps → enrich_attack → synthesize_dossier → verify_dossier → persist`
 
-- Preserve every source alert (`alert_id`, name, severity, `related_event_ids`); never drop or rewrite.
+- Ingest MUST strip `note`, keep every pack event, and compute a SHA-256 evidence hash.
+- Parse MUST emit an OCSF/ECS `CanonicalEvent` view, keep original `raw_fields` for citation
+  drill-down, and sort events by UTC timestamp.
+- Correlate MUST build a NetworkX entity graph of actors, hosts, and IPs (`ipaddress` for
+  internal vs external classification) and isolate the high-signal attack chain.
+- Blast radius and gap checks MUST traverse that graph and compare observed telemetry with
+  MITRE data components.
+- ATT&CK enrichment MUST start from deterministic Sigma rule matches against the local
+  catalogue. A bounded LLM MAY propose additional technique IDs only through a local STIX
+  lookup tool. Proposed IDs MUST resolve in the bundled catalogue and MUST NOT remove
+  deterministic Sigma mappings.
+- Dossier synthesis MAY use an LLM structured-output node to compile timeline, blast radius,
+  and gaps with inline `[source | timestamp | EVT-ID]` citations. Event IDs, citation sets,
+  phases, and technique IDs MUST remain those produced by deterministic steps.
+- The dossier verifier MUST regex-check every `EVT-*` and `T*` ID against the pack and local
+  STIX catalogue. Failed verification MAY retry synthesis at most 2 times, then fail closed
+  or persist the last verified deterministic dossier.
+- The persisted artifact MUST be `investigation_dossier.json` plus an indexed CanonicalEvent
+  set. Runtime MUST NOT fetch MITRE or Sigma content per request.
+
+Phase 2 (interactive Q&A) MUST be an inspectable LangGraph:
+
+`hydrate → route → [retrieve if drill-down] → synthesise → verify`
+
+- Hydration MUST load the frozen dossier and CanonicalEvent index into LangGraph memory.
+- The intent router MUST classify executive/high-level vs technical drill-down.
+- High-level queries SHOULD answer from the frozen dossier without evidence tools.
+- Drill-down queries MAY retrieve exact `EVT-*` records and NetworkX graph slices.
+- Answers MUST stay bound to the dossier, retrieved events, and declared gaps.
+- Chat answers MUST be concise and question-specific. Distinct standard questions MUST
+  receive distinct answers. Detailed situation awareness lives in the workspace panels.
+- After citation verification, the product MAY compact a verified answer from those same
+  cited facts. Compaction MUST NOT add uncited claims or reuse one overview for a different
+  question.
+- Chat verification MUST check every cited `EVT-*` and `T*` ID before output and fail closed.
+
+Orchestration MUST use LangGraph. Evidence capabilities MUST be exposed through MCP with a
+small set of named tools, structured state handoffs, and eval coverage.
+
+### IV. Finding Provenance (NON-NEGOTIABLE)
+
 - Finding `origin` MUST be exactly one of: `source_system` | `investigation` | `both`.
+- The original assignment pack has no source alerts; findings from correlated events use
+  `investigation` origin.
 - Keep distinct incidents separate unless cited evidence links them.
 
 ### V. Immutable Evidence and No Label Leakage (NON-NEGOTIABLE)
 
-- Do not modify `data/siem_logs.json` or `data/siem_logs_with_scenarios.json`.
-- Primary input: `siem_logs_with_scenarios.json`; original 242 events MUST match `siem_logs.json`.
+- Do not modify `data/siem_logs.json`.
+- Primary input: `siem_logs.json` (242 events). A later SIEM JSON is a second investigation.
 - Strip `note` at ingest; never send to agents, prompts, MCP, answers, or traces.
   Offline use of `note` is limited to authoring/updating the golden dataset.
 - Compute counts from data; do not trust stale metadata.
@@ -83,8 +124,8 @@ rules even though it is synthetic.
 ### VII. Simplicity, Production Quality, and Modularity
 
 - Clean, production-quality, simple code (YAGNI; typing where it matters).
-- Modular, swappable boundaries: LLM, evidence/SIEM backend, ATT&CK, prompts, auth — via
-  interfaces, not SDK lock-in in core correlation logic.
+- Modular, swappable boundaries: LLM, evidence/SIEM backend, ATT&CK, Sigma rules, prompts, auth —
+  via interfaces, not SDK lock-in in core correlation logic.
 - Extra frameworks or agents MUST be justified in the plan Complexity Tracking section.
 - Bound LLM cost: compact context, token and daily caps, cache answers for standard/high-frequency queries.
 
@@ -92,6 +133,11 @@ rules even though it is synthetic.
 
 - Trace LangGraph, LLM, tool, and MCP runs (include `user_id`, `role`, `template_id`/`version`).
 - NEVER trace `note`, golden contents, secrets, or credentials.
+- Tracing MUST stay off unless `LANGSMITH_TRACING` is enabled and `LANGSMITH_API_KEY` is set.
+- The LangSmith client MUST send traces to the configured regional `LANGSMITH_ENDPOINT`.
+  API keys are region-specific and MUST NOT be assumed valid on the default GCP US host.
+- Process startup MUST configure tracing. `GET /health` MUST report `langsmith` as
+  `enabled` or `disabled`.
 
 ### IX. Guardrails and Fail-Closed Verification (NON-NEGOTIABLE)
 
@@ -115,6 +161,8 @@ rules even though it is synthetic.
   v1 backs that API with mock SIEM fixtures. How a production SIEM ingests from source systems
   is out of scope for this codebase.
 - Empty enrichment ⇒ keep “cannot confirm”; enrichment calls MUST be traced and guarded.
+- Until auto-enrichment is wired, coverage gaps MUST still be first-class output and MUST NOT
+  be filled by invented evidence.
 
 ### XII. Measure Before Claiming Impact
 
@@ -127,7 +175,8 @@ rules even though it is synthetic.
 
 1. **Accuracy / trust** (NON-NEGOTIABLE) — golden eval; no invented IDs.  
 2. **Cost** — near-zero idle; spend controls; model tiering; no always-on extras unless justified.  
-3. **Latency** — suitable for interactive analyst workflows; never skip the verifier for speed.
+3. **Latency** — hydrated high-level Q&A SHOULD complete in under 2 seconds when the model
+   path allows; never skip the verifier for speed.
 
 Numeric targets and operational checklists: engineering standards.
 
@@ -136,8 +185,12 @@ Numeric targets and operational checklists: engineering standards.
 ## Technology Constraints
 
 - Backend: Python + FastAPI. Frontend: Angular SPA.  
-- Agents: LangGraph + Claude on Bedrock (pin model IDs). Observability: LangSmith.  
-- ATT&CK: bundled, versioned enterprise STIX; explicit refresh process + eval.  
+- Agents: LangGraph + Claude on Bedrock (pin model IDs). Observability: LangSmith,
+  including the regional `LANGSMITH_ENDPOINT`.  
+- Correlation graph: NetworkX. Address classification: `ipaddress`.  
+- Canonical schema: OCSF/ECS `CanonicalEvent` field map.  
+- ATT&CK: bundled, versioned enterprise catalogue; local STIX lookup; explicit refresh + eval.  
+- Detections: local Sigma rules evaluated with pySigma; live path MUST NOT download rules.  
 - Hosting: Lambda Function URL (API); S3 + CloudFront for the UI (preferred).  
 - Secrets: environment or AWS roles only — never commit secrets.
 
@@ -154,4 +207,4 @@ Numeric targets and operational checklists: engineering standards.
   with justification.
 - Amend via `/speckit-constitution` with a Sync Impact Report; use semantic versioning.
 
-**Version**: 1.5.2 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-12
+**Version**: 2.1.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-23

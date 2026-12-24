@@ -4,9 +4,8 @@
 
 | Path | Purpose |
 |------|---------|
-| `alerts_preservation.json` | Exact source alert IDs + metadata that must survive build |
-| `origins.json` | Expected origin mixes / rules per incident |
-| `incidents/*.json` | Separation + reconstruction floors (main, SCN-0611, SCN-0612) |
+| `origins.json` | Expected origin mixes / rules for the original pack investigation |
+| `incidents/main.json` | Reconstruction floors for the single original-pack investigation |
 | `appendix_a/` | Ten Appendix A questions × role expectations |
 
 Do not copy golden answers into prompts, LangSmith metadata, or API payloads.

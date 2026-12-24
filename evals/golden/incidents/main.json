@@ -2,7 +2,6 @@
   "incident_id": "main",
   "title_contains": "Primary intrusion path",
   "min_timeline_phases": 5,
-  "alert_ids": [],
   "must_remain_separate": true,
   "sample_phases": [
     "defense_evasion",

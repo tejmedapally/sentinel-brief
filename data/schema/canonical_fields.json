@@ -1,0 +1,32 @@
+{
+  "schema": "ecs-inspired",
+  "version": "2026-12-23",
+  "description": "Canonical field map used after ingest. Original pack fields stay in raw_fields. Correlation and ATT&CK rules read canonical names first.",
+  "fields": {
+    "host.name": ["hostname", "host", "host.name", "computer_name", "device_name"],
+    "source.host": ["source_host", "src_host", "source.host"],
+    "destination.host": ["dest_host", "dst_host", "destination_host", "destination.host"],
+    "user.name": ["username", "user", "user_name", "account", "account_name", "user.name"],
+    "source.ip": ["source_ip", "src_ip", "source.ip"],
+    "destination.ip": ["dest_ip", "dst_ip", "destination_ip", "destination.ip"],
+    "destination.port": ["dst_port", "destination_port", "destination.port"],
+    "network.protocol": ["protocol", "network.protocol"],
+    "network.bytes_out": ["bytes_sent", "network.bytes_out"],
+    "process.name": ["process_name", "Image", "process.name"],
+    "process.parent.name": ["parent_process", "ParentImage", "process.parent.name"],
+    "process.executable": ["process_path", "process.executable"],
+    "process.command_line": ["command_line", "CommandLine", "process.command_line"],
+    "process.target.name": ["target_process", "TargetImage", "process.target.name"],
+    "file.path": ["file_path", "file.path"],
+    "file.name": ["file_name", "file.name"],
+    "file.size": ["file_size_bytes", "file.size"],
+    "service.name": ["service_name", "service.name"],
+    "service.executable": ["service_path", "service.executable"],
+    "event.outcome": ["result", "outcome", "event.outcome"],
+    "event.action": ["action", "event.action"],
+    "logon.type": ["logon_type", "logon.type"],
+    "cloud.bucket.name": ["bucket", "cloud.bucket.name"],
+    "cloud.bucket.owner": ["bucket_owner", "cloud.bucket.owner"],
+    "cloud.permission": ["permission", "cloud.permission"]
+  }
+}

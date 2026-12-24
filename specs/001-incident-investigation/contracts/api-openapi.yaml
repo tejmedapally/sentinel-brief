@@ -20,6 +20,7 @@ paths:
                 required: [status]
                 properties:
                   status: { type: string, example: ok }
+                  langsmith: { type: string, enum: [enabled, disabled], example: disabled }
   /auth/login:
     post:
       summary: Sign in
@@ -61,9 +62,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/UserProfile"
+  /investigations:
+    get:
+      summary: List SIEM JSON packs available as investigations
+      tags: [investigations]
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [investigations]
+                properties:
+                  investigations:
+                    type: array
+                    items:
+                      type: object
+                      required: [pack_name, label]
+                      properties:
+                        pack_name: { type: string }
+                        label: { type: string }
+                        incident_ref: { type: string, nullable: true }
+                        collection_window_start: { type: string, format: date-time, nullable: true }
+                        collection_window_end: { type: string, format: date-time, nullable: true }
   /investigations/build:
     post:
-      summary: Build or refresh investigation for a time window (correlate, auto-enrich gaps, cache)
+      summary: Build or refresh the selected investigation over every pack event
       tags: [investigations]
       security: [{ bearerAuth: [] }]
       requestBody:
@@ -73,21 +98,9 @@ paths:
             schema:
               type: object
               properties:
-                window_start:
+                pack_name:
                   type: string
-                  format: date-time
-                  description: Focus window start; default = evidence collection_window_start
-                window_end:
-                  type: string
-                  format: date-time
-                  description: Focus window end; default = evidence collection_window_end
-                context_pad_minutes:
-                  type: integer
-                  minimum: 0
-                  default: 60
-                  description: >
-                    Minutes to expand before and after the focus window for ingest/correlation
-                    (clamped to collection bounds). 0 disables. Default 60.
+                  description: SIEM JSON file name; default = configured evidence pack
       responses:
         "200":
           description: Investigation ready
@@ -98,16 +111,18 @@ paths:
         "202":
           description: Build in progress (if async)
         "400":
-          description: Invalid window (e.g. start after end)
+          description: Unknown pack
   /investigations/state:
     get:
-      summary: Get cached investigation; optional incident_id to set active view
+      summary: Get cached investigation for a SIEM pack; build if missing or stale
       tags: [investigations]
       security: [{ bearerAuth: [] }]
       parameters:
         - in: query
-          name: incident_id
+          name: pack_name
           schema: { type: string }
+          required: false
+          description: SIEM JSON file name; default = configured evidence pack
       responses:
         "200":
           content:
@@ -115,12 +130,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/InvestigationState"
         "400":
-          description: Unknown incident_id
-        "404":
-          description: Not built yet
+          description: Invalid investigation request
   /investigations/citations/resolve:
     post:
-      summary: Resolve a citation reference to its underlying EvidenceEvent or SourceAlert
+      summary: Resolve a citation reference to its underlying EvidenceEvent
       tags: [investigations]
       security: [{ bearerAuth: [] }]
       requestBody:
@@ -131,7 +144,7 @@ paths:
               $ref: "#/components/schemas/Citation"
       responses:
         "200":
-          description: Resolved event or alert detail
+          description: Resolved event detail
           content:
             application/json:
               schema:
@@ -153,6 +166,7 @@ paths:
               properties:
                 message: { type: string }
                 incident_id: { type: string, description: Override active incident }
+                pack_name: { type: string, description: SIEM JSON file name for the selected investigation }
       responses:
         "200":
           content:
@@ -191,11 +205,10 @@ components:
       type: object
       required: [ref_type, ref_id, timestamp]
       properties:
-        ref_type: { type: string, enum: [event, alert] }
+        ref_type: { type: string, enum: [event] }
         ref_id: { type: string }
         source_type: { type: string, nullable: true }
         timestamp: { type: string, format: date-time }
-        in_context_pad: { type: boolean, default: false }
     EvidenceEvent:
       type: object
       required: [event_id, source_type, timestamp, event_name]
@@ -207,35 +220,19 @@ components:
         raw_fields:
           type: object
           additionalProperties: true
-        retrieval: { type: string, enum: [primary, enrichment] }
-        in_context_pad: { type: boolean }
-    SourceAlert:
-      type: object
-      required: [alert_id, name, severity, related_event_ids]
-      properties:
-        alert_id: { type: string }
-        name: { type: string }
-        severity: { type: string }
-        related_event_ids:
-          type: array
-          items: { type: string }
-        scenario_id: { type: string, nullable: true }
-        timestamp: { type: string, format: date-time, nullable: true }
-        source_system: { type: string }
-        in_context_pad: { type: boolean }
+        canonical:
+          type: object
+          additionalProperties: true
+          description: ECS-inspired fields derived at parse time; original source keys remain in raw_fields
     ResolvedCitation:
       type: object
-      required: [found, citation, event, alert]
+      required: [found, citation, event]
       properties:
         found: { type: boolean }
         citation: { $ref: "#/components/schemas/Citation" }
         event:
           allOf:
             - $ref: "#/components/schemas/EvidenceEvent"
-          nullable: true
-        alert:
-          allOf:
-            - $ref: "#/components/schemas/SourceAlert"
           nullable: true
     FocusTarget:
       type: object
@@ -272,10 +269,9 @@ components:
         panel_focus:
           type: string
           nullable: true
-          enum: [timeline, blast_radius, provenance, attack, gaps]
+          enum: [timeline, blast_radius, attack, gaps]
         focus_target:
           $ref: "#/components/schemas/FocusTarget"
-        enrichment_notice: { type: string, nullable: true }
         role: { type: string, enum: [soc_analyst, ciso] }
         template_id: { type: string }
         template_version: { type: string }
@@ -290,31 +286,22 @@ components:
           investigation_id,
           window_start,
           window_end,
-          context_pad_minutes,
-          query_start,
-          query_end,
           evidence_hash,
           built_at,
           incidents,
-          alerts,
           attack_catalogue_version,
         ]
       properties:
         investigation_id: { type: string }
-        window_start: { type: string, format: date-time }
-        window_end: { type: string, format: date-time }
-        context_pad_minutes: { type: integer, minimum: 0 }
-        query_start: { type: string, format: date-time }
-        query_end: { type: string, format: date-time }
+        window_start: { type: string, format: date-time, description: Display-only start shown in the workspace }
+        window_end: { type: string, format: date-time, description: Display-only end shown in the workspace }
         evidence_hash: { type: string }
         built_at: { type: string, format: date-time }
         active_incident_id: { type: string, nullable: true }
-        enrichment_notice: { type: string, nullable: true }
         attack_catalogue_version: { type: string }
+        pack_sha256: { type: string }
+        pack_name: { type: string }
         incidents: { type: array, items: { type: object } }
-        alerts:
-          type: array
-          items: { $ref: "#/components/schemas/SourceAlert" }
         workflow_trace:
           type: array
           items: { $ref: "#/components/schemas/WorkflowTraceStep" }

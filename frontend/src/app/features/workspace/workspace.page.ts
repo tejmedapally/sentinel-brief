@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 
 import { AuthService } from '../../core/auth';
-import type { BuildInvestigationRequest, PanelFocus } from '../../shared/api';
+import type { PanelFocus } from '../../shared/api';
 import { formatSbDateShort } from '../../shared/datetime';
 import {
   CitationDrawerComponent,
@@ -22,18 +22,14 @@ import {
   InvestigationStore,
 } from './investigation.store';
 import { ChatPanelComponent } from './chat-panel.component';
-import { IncidentPickerComponent } from './incident-picker.component';
 import { AttackBriefComponent } from './panels/attack-brief.component';
 import { AttackPanelComponent } from './panels/attack-panel.component';
 import { BlastPanelComponent } from './panels/blast-panel.component';
 import { GapsPanelComponent } from './panels/gaps-panel.component';
-import { ProvenancePanelComponent } from './panels/provenance-panel.component';
-import { TimeWindowComponent } from './time-window.component';
 
 const EVIDENCE_TABS: { id: EvidenceStageTab; label: string }[] = [
   { id: 'brief', label: 'Brief' },
   { id: 'blast_radius', label: 'Blast' },
-  { id: 'provenance', label: 'Provenance' },
   { id: 'attack', label: 'ATT&CK' },
   { id: 'gaps', label: 'Gaps' },
 ];
@@ -42,11 +38,8 @@ const EVIDENCE_TABS: { id: EvidenceStageTab; label: string }[] = [
   selector: 'app-workspace-page',
   imports: [
     ChatPanelComponent,
-    IncidentPickerComponent,
-    TimeWindowComponent,
     AttackBriefComponent,
     BlastPanelComponent,
-    ProvenancePanelComponent,
     AttackPanelComponent,
     GapsPanelComponent,
     SourceLegendComponent,
@@ -64,8 +57,6 @@ export class WorkspacePage implements OnInit {
   private readonly manualTab = signal<EvidenceStageTab>('brief');
   /** True while the user is on a dedicated FR panel tab. */
   private readonly inspectingDetail = signal(false);
-  readonly focusOpen = signal(false);
-  readonly enrichmentOpen = signal(false);
   readonly briefHighlightToken = signal(0);
   readonly briefHighlightSection = signal<BriefSectionId | null>(null);
 
@@ -88,16 +79,6 @@ export class WorkspacePage implements OnInit {
     return this.manualTab();
   });
 
-  readonly focusSummary = computed(() => {
-    const state = this.investigations.state();
-    if (!state) {
-      return 'No focus window yet';
-    }
-    const start = this.shortTime(state.window_start);
-    const end = this.shortTime(state.window_end);
-    return `${start} → ${end} · pad ${state.context_pad_minutes}m`;
-  });
-
   readonly briefIncidentTitle = computed(() => {
     const inc = this.investigations.activeIncident();
     return inc?.title ?? 'Active incident';
@@ -108,41 +89,7 @@ export class WorkspacePage implements OnInit {
     if (!state) {
       return null;
     }
-    return `${this.shortTime(state.window_start)} → ${this.shortTime(state.window_end)} · pad ${state.context_pad_minutes}m`;
-  });
-
-  /** Deduped enrichment gap lines for the rail disclosure. */
-  readonly enrichmentItems = computed(() => {
-    const notice = this.investigations.state()?.enrichment_notice;
-    if (!notice) {
-      return [] as string[];
-    }
-    const stripped = notice.replace(
-      /^The investigation agent automatically queried the SIEM for missing details on coverage gaps:\s*/i,
-      '',
-    );
-    const parts = stripped
-      .split(/(?=GAP-[A-Z0-9-]+\s*:)/)
-      .map((p) => p.trim())
-      .filter(Boolean);
-    const seen = new Set<string>();
-    const out: string[] = [];
-    for (const part of parts.length ? parts : [stripped.trim()]) {
-      if (!part || seen.has(part)) {
-        continue;
-      }
-      seen.add(part);
-      out.push(part);
-    }
-    return out;
-  });
-
-  readonly enrichmentSummary = computed(() => {
-    const n = this.enrichmentItems().length;
-    if (!n) {
-      return '';
-    }
-    return n === 1 ? '1 enrichment note' : `${n} enrichment notes`;
+    return `${this.shortTime(state.window_start)} → ${this.shortTime(state.window_end)}`;
   });
 
   constructor() {
@@ -181,23 +128,11 @@ export class WorkspacePage implements OnInit {
     this.investigations.refresh();
   }
 
-  onIncidentChange(incidentId: string): void {
-    this.investigations.selectIncident(incidentId);
-  }
-
-  onTimeWindow(change: BuildInvestigationRequest): void {
-    this.investigations.applyTimeWindow(change);
-    this.focusOpen.set(false);
-  }
-
-  toggleFocus(): void {
-    this.enrichmentOpen.set(false);
-    this.focusOpen.update((v) => !v);
-  }
-
-  toggleEnrichment(): void {
-    this.focusOpen.set(false);
-    this.enrichmentOpen.update((v) => !v);
+  onInvestigationChange(event: Event): void {
+    const packName = (event.target as HTMLSelectElement).value;
+    if (packName) {
+      this.investigations.selectPack(packName);
+    }
   }
 
   selectEvidenceTab(tab: EvidenceStageTab): void {
@@ -240,11 +175,11 @@ export class WorkspacePage implements OnInit {
   statusLabel(): string {
     switch (this.investigations.status()) {
       case 'building':
-        return 'Building investigation…';
+        return 'Loading investigation…';
       case 'ready':
         return 'Investigation ready';
       case 'empty':
-        return 'No events in window';
+        return 'No events in this investigation';
       case 'error':
         return this.investigations.error() ?? 'Build failed';
       default:

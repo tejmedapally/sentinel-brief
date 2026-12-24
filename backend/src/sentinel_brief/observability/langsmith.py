@@ -95,6 +95,9 @@ def _apply_env(settings: Settings) -> None:
         os.environ["LANGSMITH_API_KEY"] = settings.langsmith_api_key
     os.environ["LANGSMITH_TRACING"] = "true" if settings.langsmith_tracing else "false"
     os.environ["LANGSMITH_PROJECT"] = settings.langsmith_project
+    if settings.langsmith_endpoint:
+        os.environ["LANGSMITH_ENDPOINT"] = settings.langsmith_endpoint
+        os.environ["LANGCHAIN_ENDPOINT"] = settings.langsmith_endpoint
     # Compatibility alias still read by some LangChain stacks
     os.environ["LANGCHAIN_TRACING_V2"] = os.environ["LANGSMITH_TRACING"]
     os.environ["LANGCHAIN_PROJECT"] = settings.langsmith_project
@@ -113,7 +116,15 @@ def get_langsmith_client() -> Client:
     }
     if settings.langsmith_api_key:
         kwargs["api_key"] = settings.langsmith_api_key
+    if settings.langsmith_endpoint:
+        kwargs["api_url"] = settings.langsmith_endpoint
     return Client(**kwargs)
+
+
+def langsmith_enabled() -> bool:
+    """Return whether remote LangSmith tracing can run in this process."""
+    settings = get_settings()
+    return bool(settings.langsmith_tracing and settings.langsmith_api_key)
 
 
 def configure_langsmith(*, force: bool = False) -> bool:
@@ -125,12 +136,12 @@ def configure_langsmith(*, force: bool = False) -> bool:
     """
     global _configured
     if _configured and not force:
-        return bool(get_settings().langsmith_tracing and get_settings().langsmith_api_key)
+        return langsmith_enabled()
 
     settings = get_settings()
     _apply_env(settings)
 
-    enabled = bool(settings.langsmith_tracing and settings.langsmith_api_key)
+    enabled = langsmith_enabled()
     client = get_langsmith_client() if enabled else None
     configure(
         client=client,
@@ -169,7 +180,7 @@ def investigation_trace_context(
     trace_enabled = (
         enabled
         if enabled is not None
-        else bool(settings.langsmith_tracing and settings.langsmith_api_key)
+        else langsmith_enabled()
     )
     with tracing_context(
         project_name=settings.langsmith_project,

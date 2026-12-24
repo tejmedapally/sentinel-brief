@@ -4,9 +4,9 @@
 
 **Created**: 2026-12-12
 
-**Status**: Implemented (Synced 2026-12-16)
+**Status**: Implemented (Synced 2026-12-23)
 
-**Input**: User description: "Build Sentinel Brief — authenticated investigation product over SIEM evidence: cited timeline, ATT&CK mapping, blast radius, alert provenance, role-aware answers, chat plus situational visual dashboard (timeline, blast radius, provenance, ATT&CK, gaps), enrichment against evidence store, measurable quality vs manual 6–8h baseline."
+**Input**: User description: "Build Sentinel Brief — authenticated investigation product over SIEM evidence: cited timeline, ATT&CK mapping, blast radius, role-aware answers, chat plus situational visual dashboard (timeline, blast radius, ATT&CK, gaps), enrichment against evidence store, measurable quality vs manual 6–8h baseline."
 
 ## Clarifications
 
@@ -23,11 +23,19 @@
 ### Post-Implementation Refinements (Synced 2026-12-16)
 
 - **Five workspace tabs (Brief owns Chronology)**: The primary evidence stage presents **Brief**, **Blast**, **Provenance**, **ATT&CK**, and **Gaps** (a separate redundant Timeline tab was folded into **Attack Brief**, which provides a board-ready situation lead, chronology spine, selected-step inline SIEM events, and step-scoped Blast/ATT&CK/Gap context).
-- **Rail order & date formatting**: The workspace context rail places **Focus** (time window + pad policy, AM/PM timestamps) before **Active incident**, followed by an expandable enrichment-notes disclosure when auto-enrichment ran.
+- **Header context & date formatting**: The workspace header holds the investigation selector and source legend. Focus window controls remain available with AM/PM timestamps. The side rail is used for building, error, and empty notes.
 - **Role-based Brief narrative**: Timeline entries carry both a technical `summary` and a deterministic, non-LLM `executive_summary` derived from the same cited facts; CISO compact density defaults to executive wording while SOC analysts see full technical summaries and denser inline SIEM fields.
 - **Source color coding & inline master-detail**: Brief chronology, Blast, and ATT&CK use consistent master-detail layouts (selectable spine + chronological resolved SIEM events inline) with per-source color badges (`endpoint`, `auth`, `network`, `cloud_storage`) and a shared stage source legend.
-- **Chat deep-links & floating citation detail**: Chat answers steer the stage via `panel_focus`, optional `focus_target` (`technique` | `host` | `account`), and chronology step selection (for timeline answers), plus clickable inline panel links and View buttons (supporting multiple View actions on compound questions). Clicking any event/alert citation chip opens a compact floating overlay (`POST /investigations/citations/resolve`) showing resolved event/alert fields without shifting workspace layout; decorative event chips are hidden on panel-steer replies (`ATT&CK`, `Gaps`, `Blast`).
-- **Cyclic ReAct chat graph & stricter fail-closed verifier**: `agents/graph.py` binds four read-only MCP tools (`search_events`, `get_event`, `list_alerts`, `lookup_attack_technique`) to Claude Sonnet (`us.anthropic.claude-sonnet-4-6`) in a bounded ReAct loop (`MAX_TOOL_ROUNDS=4`). `guardrails/citations.py` verifies both structured `citations` and inline `EVT-*`, `ALT-*`, and mapped `T####(.###)` references in assistant prose, allowing 1 silent self-correction retry before failing closed with HTTP `422`.
+- **Chat deep-links & floating citation detail**: Chat answers steer the stage via `panel_focus`, optional `focus_target` (`technique` | `host` | `account`), and chronology step selection (for timeline answers), plus clickable inline panel links and View buttons (supporting multiple View actions on compound questions). Clicking any event citation chip opens a compact floating overlay (`POST /investigations/citations/resolve`) showing resolved event fields without shifting workspace layout; decorative event chips are hidden on panel-steer replies (`ATT&CK`, `Gaps`, `Blast`).
+- **Cyclic ReAct chat graph & stricter fail-closed verifier**: `agents/graph.py` binds four read-only MCP tools (`search_events`, `get_event`, `lookup_attack_technique`, `get_graph_slice`) to Claude Sonnet (`us.anthropic.claude-sonnet-4-6`) in a bounded ReAct loop (`MAX_TOOL_ROUNDS=4`). High-level questions answer from the frozen dossier without tools. `guardrails/citations.py` verifies both structured `citations` and inline `EVT-*` and mapped `T####(.###)` references in assistant prose, allowing 1 silent self-correction retry before failing closed with HTTP `422`. Invented `ALT-*` IDs fail closed.
+
+### Post-Implementation Refinements (Synced 2026-12-23)
+
+- **Two-phase pipeline**: Investigation builds run `ingest_sanitize → parse_normalize → correlate → blast_gaps → enrich_attack → synthesize_dossier → verify_dossier → persist`. Chat runs `hydrate → route → [retrieve if drill-down] → synthesise → verify`. Event IDs, citations, phases, and Sigma technique IDs stay deterministic.
+- **Concise, question-specific chat**: After citation verification, chat returns a short cited answer and panel links. Timeline walkthrough, initial access, exfiltration, containment, and overview questions receive distinct answers. Detail remains in Brief, Blast, ATT&CK, and Gaps.
+- **Header chrome**: The investigation selector and source legend sit in the workspace header so the evidence stage rises. The side rail is reserved for building, error, and empty notes.
+- **LangSmith runtime**: Tracing starts only when a key is present and tracing is enabled. The client uses the configured regional `LANGSMITH_ENDPOINT`. `GET /health` reports `langsmith` as `enabled` or `disabled`. Traces include `user_id`, `role`, and `template_id`/`version`, and redact `note`, secrets, and golden paths.
+- **Auto-enrichment status**: Coverage gaps remain first-class. Spec US6 / FR-015 still require fixture-backed auto-enrichment and a user notice; that path is not currently wired in the live investigation build.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -47,21 +55,19 @@ A SOC analyst signs in, opens the active investigation for the loaded SIEM evide
 
 ---
 
-### User Story 2 - Preserve alerts and show finding provenance (Priority: P1)
+### User Story 2 - Show finding provenance (Priority: P1)
 
-An analyst sees every alert already raised by source systems for the investigation window, linked to supporting events, alongside findings discovered by the investigation. Each finding is marked as raised by a source system, found by investigation, or both. Separate incidents in the evidence are not collapsed into one story without linking evidence.
+An analyst sees findings discovered by correlating the SIEM events. Each finding is marked as raised by a source system, found by investigation, or both. The original assignment pack has no source alerts, so findings from that pack use investigation origin. Separate incidents in the evidence are not collapsed into one story without linking evidence.
 
-**Why this priority**: Trust collapses if existing alerts disappear or if distinct incidents are merged; provenance is required for SOC credibility.
+**Why this priority**: Provenance is required for SOC credibility; distinct incidents must not be merged.
 
-**Independent Test**: With the expanded evidence pack that includes source alerts and multiple scenarios, all source alerts appear unchanged in identity/severity, and findings show correct origin labels for alerted vs investigation-only activity.
+**Independent Test**: On `siem_logs.json`, findings show investigation origin, and the investigation stays a single `main` incident.
 
 **Acceptance Scenarios**:
 
-1. **Given** source-system alerts in the evidence pack, **When** the investigation view loads, **Then** every alert appears with its original identifier, name, severity, and related event IDs.
-2. **Given** activity covered by both an alert and investigation correlation, **When** findings are listed, **Then** origin is “both.”
-3. **Given** investigation-only activity with no covering alert, **When** findings are listed, **Then** origin is “investigation” and no source alert is fabricated.
-4. **Given** multiple distinct incident patterns in the window, **When** results are shown, **Then** they remain separate unless cited evidence links them.
-5. **Given** multiple incidents in the evidence window, **When** the user opens the workspace, **Then** they see an incident list/picker with the main/highest-severity incident selected by default, and chat plus dashboard panels show only that incident’s findings (with the active incident clearly labeled); the user can switch incidents via the picker.
+1. **Given** the original `siem_logs.json` pack, **When** the investigation view loads, **Then** findings are labeled investigation origin and no source alert is fabricated.
+2. **Given** multiple distinct incident patterns in the window, **When** results are shown, **Then** they remain separate unless cited evidence links them.
+3. **Given** multiple incidents in the evidence window, **When** the user opens the workspace, **Then** they see an incident list/picker with the main/highest-severity incident selected by default, and chat plus dashboard panels show only that incident’s findings (with the active incident clearly labeled); the user can switch incidents via the picker.
 
 ---
 
@@ -96,6 +102,7 @@ SOC analyst and CISO users sign in and ask natural-language questions (including
 3. **Given** the same investigation state, **When** a CISO vs SOC analyst asks for a summary, **Then** factual entities and citations match while length and emphasis differ.
 4. **Given** an authenticated SOC analyst, **When** they ask what to do in the next two hours to contain the incident, **Then** they receive cited, operational next steps (no separate incident-responder role required).
 5. **Given** an authenticated session, **When** the user signs out, **Then** investigation content is no longer accessible until sign-in.
+6. **Given** two different standard questions (for example timeline walkthrough vs initial access vs exfiltration), **When** the user asks them in chat, **Then** each answer is concise, cited, and specific to that question rather than repeating one overview.
 
 ---
 
@@ -109,11 +116,11 @@ After sign-in, the user works in a clean investigation workspace: chat plus a sm
 
 **Acceptance Scenarios**:
 
-1. **Given** an authenticated user with investigation results and an active incident selected, **When** they open the workspace, **Then** they see a time-window control (defaulting to the full evidence collection range, with context-pad policy visible when the focus is narrower), an incident picker, plus chat plus these visual panels (and no other primary situation widgets in v1): attack timeline; blast-radius (hosts and accounts); alert/finding provenance; ATT&CK techniques; coverage gaps — all scoped to the active incident and effective query window (focus ± context pad).
+1. **Given** an authenticated user with investigation results and an active incident selected, **When** they open the workspace, **Then** they see a time-window control (defaulting to the full evidence collection range, with context-pad policy visible when the focus is narrower), an investigation/incident picker and source legend in the header, plus chat plus these visual panels (and no other primary situation widgets in v1): attack timeline; blast-radius (hosts and accounts); ATT&CK techniques; coverage gaps — all scoped to the active incident and effective query window (focus ± context pad).
 2. **Given** any of those panels, **When** the user maximizes it, **Then** that panel expands to fill the dashboard region while chat and primary chrome (including sign-out) remain visible, and the user can restore the normal multi-panel layout without losing investigation context.
-3. **Given** a timeline step, blast-radius item, technique, alert, or gap, **When** the user selects it, **Then** they can inspect supporting citations (event or alert ID, source type, timestamp) without leaving the investigation flow.
+3. **Given** a timeline step, blast-radius item, technique, or gap, **When** the user selects it, **Then** they can inspect supporting citations (event ID, source type, timestamp) without leaving the investigation flow.
 4. **Given** SOC analyst vs CISO, **When** they use the workspace, **Then** panels show the same underlying facts while default emphasis and density match the role (CISO sees less detail by default; analyst sees more investigative detail).
-5. **Given** a chat question about timeline, blast radius, techniques, alerts, or gaps, **When** the answer is returned, **Then** the corresponding panel is highlighted or brought into focus rather than relying on a long chat-only dump of the same content.
+5. **Given** a chat question about timeline, blast radius, techniques, or gaps, **When** the answer is returned, **Then** the corresponding panel is highlighted or brought into focus rather than relying on a long chat-only dump of the same content.
 
 ---
 
@@ -135,7 +142,7 @@ When the investigation detects a coverage gap, the system automatically requests
 
 ### User Story 7 - Quality gate for investigation correctness (Priority: P2)
 
-Before a change is released, the team runs an evaluation against a golden expected-outcome pack for the known scenarios (main intrusion, alerted scenario, investigation-only scenario), including alert preservation, origins, citations, and role-aware answer expectations for the standard questions.
+Before a change is released, the team runs an evaluation against a golden expected-outcome pack for the original `siem_logs.json` investigation, including origins, citations, and role-aware answer expectations for the standard questions.
 
 **Why this priority**: Prevents silent regressions in a high-trust domain; required for safe iteration.
 
@@ -143,8 +150,8 @@ Before a change is released, the team runs an evaluation against a golden expect
 
 **Acceptance Scenarios**:
 
-1. **Given** the golden evaluation pack, **When** evaluation is run after a successful build of investigation behaviour, **Then** reconstruction, origins, alert preservation, and citation checks pass for all defined scenarios.
-2. **Given** a change that invents event IDs or drops a source alert, **When** evaluation is run, **Then** the run fails.
+1. **Given** the golden evaluation pack, **When** evaluation is run after a successful build of investigation behaviour, **Then** reconstruction, origins, and citation checks pass for the original pack.
+2. **Given** a change that invents event IDs, **When** evaluation is run, **Then** the run fails.
 
 ---
 
@@ -170,41 +177,40 @@ Before a change is released, the team runs an evaluation against a golden expect
 
 - **FR-001**: Users MUST be able to sign in and sign out; unauthenticated users MUST NOT access investigation timeline, findings, or answers.
 - **FR-002**: System MUST provide seeded accounts for exactly two roles in v1: SOC analyst and CISO.
-- **FR-003**: System MUST ingest multi-source SIEM evidence (endpoint, authentication, network, cloud storage) and source-system alerts with related event references.
+- **FR-003**: System MUST ingest multi-source SIEM evidence (endpoint, authentication, network, cloud storage).
 - **FR-004**: System MUST NOT modify the authoritative evidence files; investigation MUST strip developer annotation fields so they never influence correlation or answers.
 - **FR-005**: System MUST correlate across source types and produce a chronological attack timeline covering evidenced initial access, privilege escalation, lateral movement, and potential exfiltration.
 - **FR-005a**: Cited investigation results MUST be built when the user opens the investigation (or explicitly refreshes), including automatic gap enrichment per FR-015 when needed, then cached for the session until the user refreshes, changes the time window, or enrichment successfully adds evidence that requires re-correlation. The system MUST NOT rebuild on every chat message or on a background timer in v1.
 - **FR-005b**: The workspace MUST let the user select an investigation **focus** time window (start/end). Default MUST be the full evidence collection window from the loaded pack metadata. Changing the focus window MUST trigger a rebuild (equivalent to Refresh for the new range).
-- **FR-005c**: Builds MUST ingest events and alerts in an **effective query window** = focus window expanded by a configurable **context pad** on both sides (v1 default: ±60 minutes), clamped to the evidence collection bounds. When focus already equals the full collection window, the pad MUST NOT expand past those bounds (no-op). Context-pad-only evidence MUST be labeled as outside the selected focus when shown in panels, citations, or chat. The UI MUST surface that a context pad is applied when the focus is narrower than the collection window (pad duration visible or expandable). Alert-driven production builds SHOULD use the same pad idea as policy lookback/lookforward.
+- **FR-005c**: Builds MUST ingest events in an **effective query window** = focus window expanded by a configurable **context pad** on both sides (v1 default: ±60 minutes), clamped to the evidence collection bounds. When focus already equals the full collection window, the pad MUST NOT expand past those bounds (no-op). Context-pad-only evidence MUST be labeled as outside the selected focus when shown in panels, citations, or chat. The UI MUST surface that a context pad is applied when the focus is narrower than the collection window (pad duration visible or expandable).
 - **FR-006**: System MUST map evidenced behaviours to ATT&CK techniques with technique ID and name, distinguishing directly evidenced vs inferred mappings.
 - **FR-007**: System MUST identify blast-radius hosts and accounts with citations and MUST surface coverage gaps and uncertainty.
-- **FR-008**: Every user-visible factual claim MUST cite supporting event or alert identifiers with source type and timestamp; unverifiable claims MUST fail closed or be stated as unconfirmed.
-- **FR-009**: System MUST preserve all source-system alerts (identity, severity, related events) without dropping or rewriting them when investigation findings are added.
-- **FR-010**: System MUST label each finding origin as source-system, investigation, or both.
+- **FR-008**: Every user-visible factual claim MUST cite supporting event identifiers with source type and timestamp; unverifiable claims MUST fail closed or be stated as unconfirmed.
+- **FR-009**: System MUST cite log events for investigation claims and MUST NOT fabricate source alerts.
+- **FR-010**: System MUST label each finding origin as source-system, investigation, or both. The original assignment pack has no source alerts, so findings from that pack use investigation origin.
 - **FR-011**: System MUST keep distinct incidents separate unless cited evidence links them.
 - **FR-011a**: When multiple incidents exist in the evidence window, the workspace MUST provide an incident picker; exactly one incident is active at a time; chat answers and dashboard panels MUST be scoped to the active incident and MUST display which incident is active.
 - **FR-011b**: On first open of a session, the active incident MUST default to the main/highest-severity incident (the primary multi-stage intrusion when present); the user MAY switch to other incidents via the picker.
-- **FR-012**: System MUST answer each of the ten standard investigation questions in Appendix A with citations (event or alert ID, source type, timestamp as applicable).
+- **FR-012**: System MUST answer each of the ten standard investigation questions in Appendix A with citations (event ID, source type, timestamp as applicable). Answers MUST be concise, and distinct questions MUST receive distinct answers.
 - **FR-012a**: Acceptance and golden evaluation MUST include test scenarios that run all ten Appendix A questions for each v1 role (`soc_analyst` and `ciso`) and record pass/fail on citation validity and factual consistency across roles.
 - **FR-013**: System MUST adapt answer emphasis by authenticated role without changing underlying findings, citations, or origins.
-- **FR-014**: System MUST expose an inspectable multi-step investigation workflow (ingest → parse → correlate → enrich with ATT&CK → synthesise → verify → answer), including tool use and a verification pass before user-visible answers.
+- **FR-014**: System MUST expose an inspectable two-phase workflow: investigation build (`ingest_sanitize → parse_normalize → correlate → blast_gaps → enrich_attack → synthesize_dossier → verify_dossier → persist`) and chat Q&A (`hydrate → route → [retrieve if drill-down] → synthesise → verify`), including tool use and a verification pass before user-visible answers.
 - **FR-015**: When coverage gaps are detected during investigation build/refresh, the system MUST automatically request additional evidence from the SIEM/evidence service (v1 MAY use fixture-backed responses), re-correlate if new events are returned, and MUST show the user a clear notice that the agent did extra work to pull missing details and finalize the investigation. Empty enrichment results MUST NOT invent evidence; “cannot confirm” remains allowed.
-- **FR-016**: System MUST record investigation runs in an operator-reviewable trace (inputs, steps, tool calls, outputs) without leaking annotation fields, golden answers, or secrets.
+- **FR-016**: System MUST record investigation and chat runs in an operator-reviewable trace (inputs, steps, tool calls, outputs) without leaking annotation fields, golden answers, or secrets. Tracing MUST use the configured regional observability endpoint and MUST stay off when no tracing key is configured.
 - **FR-017**: System MUST provide a golden evaluation pack and a single command that scores investigation outputs against it; evaluation data MUST NOT be readable by the live investigation path.
 - **FR-018**: Effectiveness claims (e.g. time saved vs manual investigation) MUST be backed by measured metrics against the documented baseline of 6–8 hours senior-analyst manual correlation before a timeline exists.
 - **FR-019**: The investigation workspace MUST combine a chat panel with a situational dashboard of reusable visual panels that share a single consistent visual theme.
-- **FR-020**: v1 dashboard MUST include exactly these primary panels: Attack Brief (owning attack chronology + situation lead + step-scoped context); blast-radius (hosts and accounts); source-alert vs investigation provenance; ATT&CK technique list; coverage gaps — and MUST NOT clutter the primary view with additional situation widgets.
+- **FR-020**: v1 dashboard MUST include exactly these primary panels: Attack Brief (owning attack chronology + situation lead + step-scoped context); blast-radius (hosts and accounts); ATT&CK technique list; coverage gaps — and MUST NOT clutter the primary view with additional situation widgets.
 - **FR-021**: Dashboard panels MUST render the same verified investigation state used for chat answers (not a separate unverified narrative).
 - **FR-022**: Users MUST be able to maximize any primary panel so it expands into the dashboard region (chat and primary chrome remain visible), then restore the normal multi-panel layout without losing context.
-- **FR-023**: Layout MUST be clean and easy to navigate: clear hierarchy, minimal competing elements, and only information necessary for the authenticated role by default (progressive disclosure for detail).
-- **FR-024**: Selecting an item or citation in a panel or chat MUST expose resolved event/alert details (without disrupting workspace layout); chat MUST focus the relevant panel — and deep-link a specific chronology phase, ATT&CK technique, or blast host/account when the answer is scoped to one — when the user asks about that topic.
+- **FR-023**: Layout MUST be clean and easy to navigate: clear hierarchy, minimal competing elements, and only information necessary for the authenticated role by default (progressive disclosure for detail). The investigation selector and source legend MUST remain visible in the workspace header.
+- **FR-024**: Selecting an item or citation in a panel or chat MUST expose resolved event details (without disrupting workspace layout); chat MUST focus the relevant panel — and deep-link a specific chronology phase, ATT&CK technique, or blast host/account when the answer is scoped to one — when the user asks about that topic.
 
 ### Key Entities
 
 - **Investigation**: A working session over a fixed evidence window for an organisation incident reference.
 - **Incident (case)**: A distinct correlated attack or scenario within the evidence window; the user selects one active incident via a picker; chat and panels are scoped to that selection.
 - **Evidence event**: A telemetry record with identifier, source type, timestamp, and type-specific fields.
-- **Source alert**: An alert raised by a source system, with severity and related event IDs.
 - **Finding**: A correlated conclusion with origin, confidence, citations, and optional ATT&CK mapping.
 - **Timeline entry**: An ordered investigation step with phase, narrative, and citations.
 - **Blast-radius item**: A host or account involved, with citations.
@@ -219,7 +225,7 @@ Before a change is released, the team runs an evaluation against a golden expect
 ### Measurable Outcomes
 
 - **SC-001**: An authenticated SOC analyst can obtain a cited attack timeline for the primary evidence pack in under 5 minutes of wall-clock time on a warm system (excluding first-time environment cold start).
-- **SC-002**: For the known scenarios in the evidence pack, evaluation shows 100% preservation of source alerts and zero invented event/alert identifiers in user-visible answers.
+- **SC-002**: For the original evidence pack, evaluation shows zero invented event identifiers in user-visible answers.
 - **SC-003**: At least 9 of the 10 Appendix A questions return a cited answer on first attempt for each role (SOC analyst and CISO), with factual entities consistent across roles; the evaluation harness MUST execute all ten questions as required test scenarios (FR-012a).
 - **SC-004**: Users can complete sign-in, ask one investigation question, and sign out in under 2 minutes without training beyond a short role credential tip.
 - **SC-005**: Measured time-to-first-cited-timeline and time to complete the standard question set are recorded and compared to the 6–8 hour manual baseline; published savings figures use only those measurements.

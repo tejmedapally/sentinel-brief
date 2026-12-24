@@ -1,6 +1,6 @@
 ﻿# Sentinel Brief — Backend
 
-Python 3.12+ FastAPI API (`sentinel_brief`) with dual LangGraph workflows (`investigation_graph` for deterministic build/enrichment and `graph` for role-aware chat + fail-closed citation verification) and in-process MCP evidence tools.
+Python 3.12+ FastAPI API (`sentinel_brief`) with dual LangGraph workflows (`investigation_graph` for sanitize → parse → NetworkX correlate → blast/gaps → Sigma/STIX ATT&CK → dossier synthesis → verify → persist, and `graph` for hydrate → route → optional evidence retrieval → grounded chat + fail-closed citation verification) and in-process MCP evidence tools. Live evidence is `data/siem_logs.json`.
 
 ## Seeded users (v1)
 
@@ -27,14 +27,13 @@ uv run uvicorn sentinel_brief.api.main:app --reload --port 8000
 Key environment variables:
 - `DYNAMODB_ENDPOINT_URL`: `http://localhost:8001` for local Docker DynamoDB; leave blank for managed AWS DynamoDB (`DDB_TABLE_APP`, `DDB_TABLE_INVESTIGATIONS`)
 - `BEDROCK_REGION` / `BEDROCK_MODEL_ID_NARRATE` / `BEDROCK_MODEL_ID_LIGHT`
-- `CONTEXT_PAD_MINUTES`: default `60`
-- `LANGSMITH_TRACING` / `LANGSMITH_API_KEY` / `LANGSMITH_PROJECT`
+- `LANGSMITH_TRACING` / `LANGSMITH_API_KEY` / `LANGSMITH_PROJECT` / `LANGSMITH_ENDPOINT`
 
 ## HTTP endpoints
 
 - `GET /health`
 - `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`
-- `POST /investigations/build`, `GET /investigations/state`, `POST /investigations/citations/resolve`
+- `GET /investigations`, `POST /investigations/build`, `GET /investigations/state` (returns the cached pack investigation, building only if missing or stale), `POST /investigations/citations/resolve`
 - `POST /chat` (returns verified citations, `panel_focus`, optional `focus_target`, and `workflow_trace`)
 
 Full contract: `specs/001-incident-investigation/contracts/api-openapi.yaml`.

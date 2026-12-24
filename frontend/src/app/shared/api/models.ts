@@ -11,11 +11,10 @@ export type {
 } from '../../core/auth/auth.models';
 
 export interface Citation {
-  ref_type: 'event' | 'alert';
+  ref_type: 'event';
   ref_id: string;
   source_type?: string;
   timestamp: string;
-  in_context_pad?: boolean;
 }
 
 export interface EvidenceEventDto {
@@ -24,32 +23,18 @@ export interface EvidenceEventDto {
   timestamp: string;
   event_name: string;
   raw_fields?: Record<string, unknown>;
-  retrieval?: string;
-  in_context_pad?: boolean;
-}
-
-export interface SourceAlertDtoLite {
-  alert_id: string;
-  name: string;
-  severity: string;
-  related_event_ids?: string[];
-  scenario_id?: string;
-  timestamp?: string;
-  source_system?: string;
-  in_context_pad?: boolean;
+  canonical?: Record<string, unknown>;
 }
 
 export interface ResolvedCitationDto {
   found: boolean;
   citation: Citation;
   event: EvidenceEventDto | null;
-  alert: SourceAlertDtoLite | null;
 }
 
 export type PanelFocus =
   | 'timeline'
   | 'blast_radius'
-  | 'provenance'
   | 'attack'
   | 'gaps'
   | null;
@@ -57,6 +42,7 @@ export type PanelFocus =
 export interface ChatRequest {
   message: string;
   incident_id?: string;
+  pack_name?: string;
 }
 
 export interface WorkflowTraceStep {
@@ -77,7 +63,6 @@ export interface ChatResponse {
   citations: Citation[];
   panel_focus?: PanelFocus;
   focus_target?: FocusTarget | null;
-  enrichment_notice?: string | null;
   role: 'soc_analyst' | 'ciso';
   template_id: string;
   template_version: string;
@@ -85,20 +70,15 @@ export interface ChatResponse {
 }
 
 export interface BuildInvestigationRequest {
-  window_start?: string;
-  window_end?: string;
-  context_pad_minutes?: number;
+  pack_name?: string;
 }
 
-export interface SourceAlertDto {
-  alert_id: string;
-  name: string;
-  severity: string;
-  related_event_ids: string[];
-  scenario_id?: string;
-  timestamp?: string;
-  source_system?: string;
-  in_context_pad?: boolean;
+export interface InvestigationSummary {
+  pack_name: string;
+  label: string;
+  incident_ref?: string | null;
+  collection_window_start?: string | null;
+  collection_window_end?: string | null;
 }
 
 export interface AttackTechniqueRef {
@@ -139,8 +119,6 @@ export interface CoverageGapDto {
   gap_id: string;
   description: string;
   limits_confidence_for?: string[];
-  enrichment_attempted: boolean;
-  enrichment_outcome: 'filled' | 'empty' | 'error' | 'not_run';
 }
 
 export interface IncidentDto {
@@ -154,22 +132,16 @@ export interface IncidentDto {
   timeline: TimelineEntryDto[];
   blast_radius?: BlastRadiusItemDto[];
   gaps?: CoverageGapDto[];
-  alert_ids?: string[];
 }
 
 export interface InvestigationState {
   investigation_id: string;
   window_start: string;
   window_end: string;
-  context_pad_minutes: number;
-  query_start: string;
-  query_end: string;
   evidence_hash: string;
   built_at: string;
   active_incident_id?: string | null;
-  enrichment_notice?: string | null;
   attack_catalogue_version: string;
   incidents: IncidentDto[];
-  alerts: SourceAlertDto[];
   workflow_trace?: WorkflowTraceStep[];
 }

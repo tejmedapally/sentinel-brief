@@ -24,14 +24,8 @@ class SourceType(StrEnum):
     CLOUD_STORAGE = "cloud_storage"
 
 
-class RetrievalKind(StrEnum):
-    PRIMARY = "primary"
-    ENRICHMENT = "enrichment"
-
-
 class CitationRefType(StrEnum):
     EVENT = "event"
-    ALERT = "alert"
 
 
 class FindingOrigin(StrEnum):
@@ -54,13 +48,6 @@ class TechniqueEvidencing(StrEnum):
 class BlastKind(StrEnum):
     HOST = "host"
     ACCOUNT = "account"
-
-
-class EnrichmentOutcome(StrEnum):
-    FILLED = "filled"
-    EMPTY = "empty"
-    ERROR = "error"
-    NOT_RUN = "not_run"
 
 
 class TimelinePhase(StrEnum):
@@ -91,7 +78,6 @@ class ChatRole(StrEnum):
 class PanelFocus(StrEnum):
     TIMELINE = "timeline"
     BLAST_RADIUS = "blast_radius"
-    PROVENANCE = "provenance"
     ATTACK = "attack"
     GAPS = "gaps"
 
@@ -135,7 +121,7 @@ class UserPublic(BaseModel):
 
 
 class Citation(BaseModel):
-    """Reference to an evidence event or source alert."""
+    """Reference to an evidence event."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -143,7 +129,24 @@ class Citation(BaseModel):
     ref_id: str = Field(..., min_length=1)
     source_type: SourceType | None = None
     timestamp: datetime
-    in_context_pad: bool = False
+
+
+class CanonicalEvent(BaseModel):
+    """OCSF/ECS CanonicalEvent view used after parse. Original pack fields stay on EvidenceEvent."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str = Field(..., min_length=1)
+    time: datetime
+    source_type: SourceType
+    event_name: str = Field(..., min_length=1)
+    actor_user: str | None = None
+    host_name: str | None = None
+    source_ip: str | None = None
+    destination_ip: str | None = None
+    process_name: str | None = None
+    command_line: str | None = None
+    fields: dict[str, Any] = Field(default_factory=dict)
 
 
 class EvidenceEvent(BaseModel):
@@ -156,30 +159,15 @@ class EvidenceEvent(BaseModel):
     timestamp: datetime
     event_name: str = Field(..., min_length=1)
     raw_fields: dict[str, Any] = Field(default_factory=dict)
-    retrieval: RetrievalKind = RetrievalKind.PRIMARY
-    in_context_pad: bool = False
+    canonical: dict[str, Any] = Field(default_factory=dict)
+    canonical_event: CanonicalEvent | None = None
 
-    @field_validator("raw_fields")
+    @field_validator("raw_fields", "canonical")
     @classmethod
     def reject_note(cls, value: dict[str, Any]) -> dict[str, Any]:
         if "note" in value:
             raise ValueError("raw_fields must not contain note (FR-004)")
         return value
-
-
-class SourceAlert(BaseModel):
-    """Alert raised by a source system; alert_id is never rewritten."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    alert_id: str = Field(..., min_length=1)
-    scenario_id: str | None = None
-    name: str = Field(..., min_length=1)
-    severity: str = Field(..., min_length=1)
-    timestamp: datetime | None = None
-    related_event_ids: list[str] = Field(default_factory=list)
-    source_system: str = ""
-    in_context_pad: bool = False
 
 
 # --- Investigation Surfaces ---------------------------------------------------
@@ -214,7 +202,7 @@ class AttackTechniqueRef(BaseModel):
 
 
 class Finding(BaseModel):
-    """Investigation or source-system finding with origin + citations."""
+    """Investigation finding with origin + citations."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -260,8 +248,6 @@ class CoverageGap(BaseModel):
     gap_id: str = Field(..., min_length=1)
     description: str = Field(..., min_length=1)
     limits_confidence_for: list[str] = Field(default_factory=list)
-    enrichment_attempted: bool = False
-    enrichment_outcome: EnrichmentOutcome = EnrichmentOutcome.NOT_RUN
 
 
 class Incident(BaseModel):
@@ -277,36 +263,30 @@ class Incident(BaseModel):
     timeline: list[TimelineEntry] = Field(default_factory=list)
     findings: list[Finding] = Field(default_factory=list)
     finding_ids: list[str] = Field(default_factory=list)
-    alert_ids: list[str] = Field(default_factory=list)
     blast_radius: list[BlastRadiusItem] = Field(default_factory=list)
     gaps: list[CoverageGap] = Field(default_factory=list)
 
 
 class InvestigationState(BaseModel):
-    """Cached build for a focus window + context pad."""
+    """Cached build for one SIEM pack. window_* is display-only."""
 
     model_config = ConfigDict(extra="forbid")
 
     investigation_id: str = Field(..., min_length=1)
     window_start: datetime
     window_end: datetime
-    context_pad_minutes: int = Field(..., ge=0)
-    query_start: datetime
-    query_end: datetime
     evidence_hash: str = Field(..., min_length=1)
     built_at: datetime
     incidents: list[Incident] = Field(default_factory=list)
     active_incident_id: str | None = None
-    all_alerts: list[SourceAlert] = Field(default_factory=list)
-    enrichment_notice: str | None = None
     attack_catalogue_version: str = Field(..., min_length=1)
+    pack_sha256: str = Field(..., min_length=1)
+    pack_name: str = Field(..., min_length=1)
 
     @model_validator(mode="after")
     def _validate_window_and_active(self) -> InvestigationState:
         if self.window_end < self.window_start:
             raise ValueError("window_end must be >= window_start")
-        if self.query_end < self.query_start:
-            raise ValueError("query_end must be >= query_start")
         if self.incidents:
             ids = {i.incident_id for i in self.incidents}
             if self.active_incident_id is None:

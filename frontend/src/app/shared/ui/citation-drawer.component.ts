@@ -27,7 +27,7 @@ const PREFER_FIELDS = [
   'logon_type',
 ] as const;
 
-/** Floating event/alert detail — overlays without shifting page layout. */
+/** Floating event detail — overlays without shifting page layout. */
 @Component({
   selector: 'app-citation-drawer',
   imports: [DatePipe],
@@ -73,53 +73,10 @@ const PREFER_FIELDS = [
                   <dt>Time</dt>
                   <dd>{{ ev.timestamp | date: dateTimeFmt }}</dd>
                 </div>
-                @if (ev.in_context_pad || cite.in_context_pad) {
-                  <div class="drawer__pad">
-                    <dt>Context</dt>
-                    <dd>Outside selected focus (context pad)</dd>
-                  </div>
-                }
                 @for (row of fieldRows(ev.raw_fields); track row.key) {
                   <div>
                     <dt>{{ row.key }}</dt>
                     <dd>{{ row.value }}</dd>
-                  </div>
-                }
-              </dl>
-            } @else if (res.alert; as alert) {
-              <p class="drawer__eyebrow">Alert</p>
-              <p class="drawer__title">{{ alert.name }}</p>
-              <dl class="drawer__body">
-                <div>
-                  <dt>ID</dt>
-                  <dd>{{ alert.alert_id }}</dd>
-                </div>
-                <div>
-                  <dt>Severity</dt>
-                  <dd>{{ alert.severity }}</dd>
-                </div>
-                @if (alert.timestamp) {
-                  <div>
-                    <dt>Time</dt>
-                    <dd>{{ alert.timestamp | date: dateTimeFmt }}</dd>
-                  </div>
-                }
-                @if (alert.source_system) {
-                  <div>
-                    <dt>Source</dt>
-                    <dd>{{ alert.source_system }}</dd>
-                  </div>
-                }
-                @if (alert.related_event_ids?.length) {
-                  <div>
-                    <dt>Related</dt>
-                    <dd>{{ alert.related_event_ids.join(', ') }}</dd>
-                  </div>
-                }
-                @if (cite.in_context_pad) {
-                  <div class="drawer__pad">
-                    <dt>Context</dt>
-                    <dd>Outside selected focus (context pad)</dd>
                   </div>
                 }
               </dl>
@@ -234,9 +191,6 @@ const PREFER_FIELDS = [
       margin: 0;
       word-break: break-word;
     }
-    .drawer__pad dd {
-      color: var(--sb-color-accent);
-    }
     .drawer__source {
       color: var(--sb-source, inherit);
       font-weight: 650;
@@ -314,7 +268,7 @@ export class CitationDrawerComponent {
   }
 
   private load(cite: Citation): Subscription | null {
-    const key = `${cite.ref_type}:${cite.ref_id}`;
+    const key = `${this.api.currentPackName() ?? ''}:${cite.ref_type}:${cite.ref_id}`;
     const cached = CitationDrawerComponent.cache.get(key);
     if (cached) {
       this.resolved.set(cached);

@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, effect, inject, signal } from '@angular/core';
 
 import { ChatApi } from '../../shared/api';
 import type {
@@ -47,7 +47,7 @@ interface ChatMessage {
         @if (!messages().length) {
           <app-empty-state
             title="No conversation yet"
-            detail="Ask a cited question about the active incident timeline, alerts, ATT&CK, blast radius, or gaps."
+            detail="Ask a cited question about the active incident timeline, ATT&CK, blast radius, or gaps."
           />
         } @else {
           <ul class="chat__thread">
@@ -105,7 +105,6 @@ interface ChatMessage {
                           <button
                             type="button"
                             class="cite"
-                            [class.cite--pad]="cite.in_context_pad"
                             [attr.data-source]="sourceKey(cite.source_type)"
                             (click)="openCite(cite)"
                           >
@@ -115,9 +114,6 @@ interface ChatMessage {
                             {{ cite.ref_type }}:{{ cite.ref_id }}
                             @if (sourceLabel(cite.source_type); as src) {
                               <span class="cite__src">{{ src }}</span>
-                            }
-                            @if (cite.in_context_pad) {
-                              <span class="cite__pad">pad</span>
                             }
                           </button>
                         }
@@ -221,7 +217,7 @@ interface ChatMessage {
     .chat__text {
       margin: 0;
       white-space: pre-wrap;
-      font-size: 0.9rem;
+      font-size: calc(0.9rem - 1pt);
       line-height: 1.45;
     }
     .chat__inline-link {
@@ -298,9 +294,6 @@ interface ChatMessage {
       border-color: color-mix(in srgb, var(--sb-source) 55%, transparent);
       background: color-mix(in srgb, var(--sb-source) 10%, transparent);
     }
-    .cite--pad {
-      border-style: dashed;
-    }
     .cite__dot {
       width: 0.4rem;
       height: 0.4rem;
@@ -313,12 +306,6 @@ interface ChatMessage {
       letter-spacing: 0.04em;
       text-transform: uppercase;
       color: var(--sb-source, color-mix(in srgb, var(--sb-color-text) 55%, transparent));
-    }
-    .cite__pad {
-      font-size: 0.62rem;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      color: color-mix(in srgb, var(--sb-color-accent) 60%, #c9a227);
     }
     .chat__footer {
       display: grid;
@@ -341,6 +328,7 @@ interface ChatMessage {
       background: color-mix(in srgb, var(--sb-color-bg) 80%, black);
       color: var(--sb-color-text);
       font: inherit;
+      font-size: calc(1rem - 2pt);
     }
     textarea:disabled {
       opacity: 0.6;
@@ -380,13 +368,28 @@ export class ChatPanelComponent {
   readonly messages = signal<ChatMessage[]>([]);
   readonly draft = signal('');
   readonly busy = signal(false);
+  private lastPack: string | null = null;
+
+  constructor() {
+    effect(() => {
+      const pack = this.investigations.selectedPack();
+      if (this.lastPack && pack && this.lastPack !== pack) {
+        this.messages.set([]);
+        this.draft.set('');
+        this.busy.set(false);
+      }
+      if (pack) {
+        this.lastPack = pack;
+      }
+    });
+  }
 
   linkParts(msg: ChatMessage): ChatLinkPart[] {
     return parseChatLinks(msg.text, msg.citations ?? []);
   }
 
   /**
-   * Show event/alert chips only when inspecting a cite is the point.
+   * Show event chips only when inspecting a cite is the point.
    * Panel steers (ATT&CK / Gaps / Blast) already have View + panel links —
    * chips there are just verifier anchors and confuse the answer.
    */
@@ -424,10 +427,9 @@ export class ChatPanelComponent {
     return focus ? [focus] : [];
   }
 
-  /** Inspect the event/alert in the shared detail drawer (same as other panels). */
+  /** Inspect the event in the shared detail drawer (same as other panels). */
   openCite(cite: Citation): void {
-    const kind = cite.ref_type === 'alert' ? 'Alert detail' : 'Event detail';
-    this.citeDrawer.show(cite, kind);
+    this.citeDrawer.show(cite, 'Event detail');
   }
 
   navLabel(focus: PanelFocus | undefined): string | null {
@@ -515,7 +517,13 @@ export class ChatPanelComponent {
     this.draft.set('');
     this.busy.set(true);
 
-    this.chatApi.ask({ message: text, incident_id: incidentId }).subscribe({
+    this.chatApi
+      .ask({
+        message: text,
+        incident_id: incidentId,
+        pack_name: this.investigations.selectedPack() ?? undefined,
+      })
+      .subscribe({
       next: (res: ChatResponse) => {
         this.messages.update((m) => [
           ...m,

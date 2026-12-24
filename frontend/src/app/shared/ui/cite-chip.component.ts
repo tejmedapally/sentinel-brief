@@ -31,7 +31,6 @@ import { formatSourceLabel, normalizeSourceKey } from '../source';
       <button
         type="button"
         class="cite"
-        [class.cite--pad]="citation().in_context_pad"
         [attr.data-source]="sourceKey()"
         [attr.aria-describedby]="open() ? tipId : null"
         (click)="activated.emit(citation())"
@@ -42,9 +41,6 @@ import { formatSourceLabel, normalizeSourceKey } from '../source';
         {{ citation().ref_type }}:{{ citation().ref_id }}
         @if (sourceLabel(); as src) {
           <span class="cite__src">{{ src }}</span>
-        }
-        @if (citation().in_context_pad) {
-          <span class="cite__pad">pad</span>
         }
       </button>
 
@@ -79,25 +75,6 @@ import { formatSourceLabel, normalizeSourceKey } from '../source';
                   <div>
                     <dt>{{ row.key }}</dt>
                     <dd>{{ row.value }}</dd>
-                  </div>
-                }
-              </dl>
-            } @else if (res.alert; as alert) {
-              <p class="tip__eyebrow">Alert</p>
-              <p class="tip__title">{{ alert.name }}</p>
-              <dl class="tip__dl">
-                <div>
-                  <dt>ID</dt>
-                  <dd>{{ alert.alert_id }}</dd>
-                </div>
-                <div>
-                  <dt>Severity</dt>
-                  <dd>{{ alert.severity }}</dd>
-                </div>
-                @if (alert.timestamp) {
-                  <div>
-                    <dt>Time</dt>
-                    <dd>{{ alert.timestamp | date: dateTimeFmt }}</dd>
                   </div>
                 }
               </dl>
@@ -150,10 +127,6 @@ import { formatSourceLabel, normalizeSourceKey } from '../source';
       background: color-mix(in srgb, var(--sb-source) 10%, transparent);
     }
 
-    .cite--pad {
-      border-style: dashed;
-    }
-
     .cite__dot {
       width: 0.45rem;
       height: 0.45rem;
@@ -167,13 +140,6 @@ import { formatSourceLabel, normalizeSourceKey } from '../source';
       letter-spacing: 0.04em;
       text-transform: uppercase;
       color: var(--sb-source, color-mix(in srgb, var(--sb-color-text) 55%, transparent));
-    }
-
-    .cite__pad {
-      font-size: 0.65rem;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      color: color-mix(in srgb, var(--sb-color-accent) 60%, #c9a227);
     }
 
     .cite:hover,
@@ -322,7 +288,7 @@ export class CiteChipComponent {
 
   private load(): void {
     const cite = this.citation();
-    const key = `${cite.ref_type}:${cite.ref_id}`;
+    const key = `${this.api.currentPackName() ?? ''}:${cite.ref_type}:${cite.ref_id}`;
     const cached = CiteChipComponent.cache.get(key);
     if (cached) {
       this.resolved.set(cached);

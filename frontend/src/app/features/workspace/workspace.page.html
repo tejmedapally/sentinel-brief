@@ -17,6 +17,29 @@
       <span class="workspace__status" role="status">{{ statusLabel() }}</span>
     </div>
 
+    <div class="workspace__chrome-mid">
+      <div class="workspace__investigation">
+        <label class="workspace__investigation-label" for="investigation-select"
+          >Investigation</label
+        >
+        <select
+          id="investigation-select"
+          class="workspace__investigation-select"
+          [disabled]="
+            !investigations.available().length ||
+            investigations.status() === 'building'
+          "
+          [value]="investigations.selectedPack() ?? ''"
+          (change)="onInvestigationChange($event)"
+        >
+          @for (item of investigations.available(); track item.pack_name) {
+            <option [value]="item.pack_name">{{ item.label }}</option>
+          }
+        </select>
+      </div>
+      <app-source-legend class="workspace__source-legend" />
+    </div>
+
     <div class="workspace__user">
       @if (auth.user(); as user) {
         <span class="workspace__identity">
@@ -40,93 +63,27 @@
     </div>
   </header>
 
-  <div class="workspace__rail" aria-label="Investigation context">
-    @if (investigations.status() === 'building' && !investigations.state()) {
-      <p class="workspace__rail-note workspace__rail-note--progress">
-        Building cited timeline from the SIEM pack…
-      </p>
-    } @else if (investigations.status() === 'error') {
-      <p class="workspace__rail-note workspace__rail-note--error" role="alert">
-        {{ investigations.error() ?? 'Build failed.' }} Use Refresh to retry.
-      </p>
-    } @else if (investigations.state(); as state) {
-      <div class="workspace__rail-row">
-        <div class="workspace__focus">
-          <span class="workspace__focus-label">Focus</span>
-          <button
-            type="button"
-            class="workspace__focus-toggle"
-            (click)="toggleFocus()"
-            [attr.aria-expanded]="focusOpen()"
-            [attr.aria-label]="'Focus window: ' + focusSummary()"
-          >
-            {{ focusSummary() }}
-          </button>
-          @if (focusOpen()) {
-            @if (investigations.collectionStart(); as cStart) {
-              @if (investigations.collectionEnd(); as cEnd) {
-                <div class="workspace__focus-panel">
-                  <app-time-window
-                    [collectionStart]="cStart"
-                    [collectionEnd]="cEnd"
-                    [windowStart]="state.window_start"
-                    [windowEnd]="state.window_end"
-                    [contextPadMinutes]="state.context_pad_minutes"
-                    [disabled]="investigations.status() === 'building'"
-                    (windowChange)="onTimeWindow($event)"
-                  />
-                </div>
-              }
-            }
-          }
-        </div>
-
-        <app-incident-picker
-          [incidents]="state.incidents"
-          [activeId]="state.active_incident_id"
-          [disabled]="investigations.status() === 'building'"
-          (incidentChange)="onIncidentChange($event)"
-        />
-
-        @if (enrichmentItems().length) {
-          <div class="workspace__enrich-wrap">
-            <button
-              type="button"
-              class="workspace__signal workspace__signal--warn"
-              (click)="toggleEnrichment()"
-              [attr.aria-expanded]="enrichmentOpen()"
-              [attr.aria-label]="enrichmentSummary()"
-            >
-              <span class="workspace__signal-ico" aria-hidden="true">!</span>
-              <span class="workspace__signal-text">{{ enrichmentSummary() }}</span>
-            </button>
-            @if (enrichmentOpen()) {
-              <div class="workspace__enrich-pop" role="status">
-                <p class="workspace__enrich-lead">
-                  SIEM enrichment ran for coverage gaps:
-                </p>
-                <ul class="workspace__enrich-list">
-                  @for (item of enrichmentItems(); track item) {
-                    <li>{{ item }}</li>
-                  }
-                </ul>
-              </div>
-            }
-          </div>
-        }
-
-        @if (investigations.status() === 'empty') {
-          <p class="workspace__rail-note workspace__rail-note--empty" role="status">
-            No events in this focus window. Open Focus to widen the range.
-          </p>
-        }
-      </div>
-    } @else {
-      <p class="workspace__rail-note">
-        Open the workspace to build an investigation from the SIEM pack.
-      </p>
-    }
-  </div>
+  @if (
+    (investigations.status() === 'building' && !investigations.state()) ||
+    investigations.status() === 'error' ||
+    investigations.status() === 'empty'
+  ) {
+    <div class="workspace__rail" aria-label="Investigation context">
+      @if (investigations.status() === 'building' && !investigations.state()) {
+        <p class="workspace__rail-note workspace__rail-note--progress">
+          Loading the cached investigation from the SIEM pack…
+        </p>
+      } @else if (investigations.status() === 'error') {
+        <p class="workspace__rail-note workspace__rail-note--error" role="alert">
+          {{ investigations.error() ?? 'Build failed.' }} Use Refresh to retry.
+        </p>
+      } @else if (investigations.status() === 'empty') {
+        <p class="workspace__rail-note workspace__rail-note--empty" role="status">
+          No events in this investigation.
+        </p>
+      }
+    </div>
+  }
 
   <div class="workspace__body">
     <aside class="workspace__chat" aria-label="Investigation chat">
@@ -153,7 +110,6 @@
             </button>
           }
         </div>
-        <app-source-legend class="workspace__source-legend" />
       </div>
 
       <div class="workspace__panel-host">
@@ -180,16 +136,6 @@
             [maximized]="isMaximized('blast_radius')"
             [compact]="compactDensity()"
             (maximizeToggle)="toggleMaximize('blast_radius')"
-          />
-        }
-        @if (isActiveTab('provenance')) {
-          <app-provenance-panel
-            [status]="investigations.status()"
-            [alerts]="investigations.alerts()"
-            [findings]="investigations.findings()"
-            [maximized]="isMaximized('provenance')"
-            [compact]="compactDensity()"
-            (maximizeToggle)="toggleMaximize('provenance')"
           />
         }
         @if (isActiveTab('attack')) {

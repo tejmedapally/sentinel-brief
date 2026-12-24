@@ -9,7 +9,10 @@ from langchain_core.messages import AIMessage, ToolMessage
 
 from sentinel_brief.agents import graph as chat_graph
 from sentinel_brief.correlate.build import build_investigation
-from sentinel_brief.guardrails.citations import CitationVerifyError, verify_assistant_citations
+from sentinel_brief.guardrails.citations import (
+    CitationVerifyError,
+    verify_assistant_citations,
+)
 from sentinel_brief.models import UserRole
 
 
@@ -37,13 +40,13 @@ def test_inline_message_reference_and_tid_verification() -> None:
     )
     assert len(verified) == 1
 
-    # Wrong sub-technique T1059.003 fails closed
-    with pytest.raises(CitationVerifyError, match="T1059.003"):
+    # Unmapped technique T1486 fails closed
+    with pytest.raises(CitationVerifyError, match="T1486"):
         verify_assistant_citations(
             state=state,
             incident_id=inc.incident_id,
             raw_citations=valid_raw,
-            message=f"Activity ({valid_cite.ref_id}) mapped to T1059.003.",
+            message=f"Activity ({valid_cite.ref_id}) mapped to T1486.",
         )
 
     # Invented inline EVT-9999 fails closed
@@ -143,7 +146,7 @@ def test_verify_self_correction_retry_succeeds_on_second_attempt(monkeypatch) ->
             return AIMessage(
                 content=json.dumps(
                     {
-                        "message": f"Suspicious script ({valid_cite.ref_id}) mapped to T1059.003.",
+                        "message": f"Suspicious script ({valid_cite.ref_id}) mapped to T1486.",
                         "citations": [
                             {"ref_type": valid_cite.ref_type.value, "ref_id": valid_cite.ref_id}
                         ],
@@ -151,7 +154,7 @@ def test_verify_self_correction_retry_succeeds_on_second_attempt(monkeypatch) ->
                     }
                 )
             )
-        assert "T1059.003" in str(messages[-1].content)
+        assert "T1486" in str(messages[-1].content)
         assert bind_tools is False
         return AIMessage(
             content=json.dumps(
@@ -203,6 +206,124 @@ def test_verify_fails_closed_after_max_retries(monkeypatch) -> None:
             message="What happened?",
         )
     assert calls == 2
+
+
+def test_timeline_overview_returns_brief_panel_link(monkeypatch) -> None:
+    state = build_investigation(user_id="unit-brief-timeline")
+    inc = state.incidents[0]
+    valid_cite = inc.timeline[0].citations[0]
+    dump = "\n".join(
+        f"{idx}. Phase detail with command line and host WKSTN-07 ({valid_cite.ref_id})."
+        for idx in range(1, 9)
+    )
+
+    def _fake_bedrock(messages, *, bind_tools: bool = True):
+        return AIMessage(
+            content=json.dumps(
+                {
+                    "message": dump,
+                    "citations": [
+                        {"ref_type": valid_cite.ref_type.value, "ref_id": valid_cite.ref_id}
+                    ],
+                    "panel_focus": "timeline",
+                }
+            )
+        )
+
+    monkeypatch.setattr(chat_graph, "_invoke_bedrock_turn", _fake_bedrock)
+    res = chat_graph.run_chat_with_trace(
+        state=state,
+        user_role=UserRole.SOC_ANALYST,
+        message="Walk me through the full attack timeline from initial access to last observed activity.",
+    )
+    assert "Attack Brief → Chronology" in res.turn.message
+    assert "1. Phase detail" not in res.turn.message
+    assert res.turn.panel_focus is not None
+    assert res.turn.panel_focus.value == "timeline"
+    assert res.turn.citations
+
+
+def test_initial_access_question_is_not_rewritten_as_timeline_overview(monkeypatch) -> None:
+    state = build_investigation(user_id="unit-brief-initial-access")
+    inc = state.incidents[0]
+    valid_cite = inc.timeline[0].citations[0]
+    dump = "\n".join(
+        f"{idx}. Initial-access detail with command line and host WKSTN-07 ({valid_cite.ref_id})."
+        for idx in range(1, 9)
+    )
+
+    def _fake_bedrock(messages, *, bind_tools: bool = True):
+        return AIMessage(
+            content=json.dumps(
+                {
+                    "message": dump,
+                    "citations": [
+                        {"ref_type": valid_cite.ref_type.value, "ref_id": valid_cite.ref_id}
+                    ],
+                    "panel_focus": "timeline",
+                    "focus_target": {"kind": "technique", "id": "T1204.002"},
+                }
+            )
+        )
+
+    monkeypatch.setattr(chat_graph, "_invoke_bedrock_turn", _fake_bedrock)
+    timeline = chat_graph.run_chat_with_trace(
+        state=state,
+        user_role=UserRole.SOC_ANALYST,
+        message="Walk me through the full attack timeline from initial access to last observed activity.",
+    )
+    access = chat_graph.run_chat_with_trace(
+        state=state,
+        user_role=UserRole.SOC_ANALYST,
+        message="What was the initial access vector and what evidence supports that conclusion?",
+    )
+    assert timeline.turn.message != access.turn.message
+    assert "cited path has" in timeline.turn.message.lower()
+    assert "initial access is unconfirmed" in access.turn.message.lower()
+    assert "GAP-NO-EMAIL" in access.turn.message
+    assert "T1204.002" in access.turn.message
+    assert "WINWORD.EXE" in access.turn.message
+    assert "1. Initial-access detail" not in access.turn.message
+    assert access.turn.panel_focus is not None
+    assert access.turn.panel_focus.value == "timeline"
+    assert access.turn.citations
+    assert access.turn.citations[0].ref_id == valid_cite.ref_id
+
+
+def test_exfiltration_question_keeps_gap_disclaimer(monkeypatch) -> None:
+    state = build_investigation(user_id="unit-brief-exfil")
+    inc = state.incidents[0]
+    valid_cite = inc.timeline[0].citations[0]
+    dump = "\n".join(
+        f"{idx}. Exfil detail with host FILE-SRV-02 ({valid_cite.ref_id})."
+        for idx in range(1, 9)
+    )
+
+    def _fake_bedrock(messages, *, bind_tools: bool = True):
+        return AIMessage(
+            content=json.dumps(
+                {
+                    "message": dump,
+                    "citations": [
+                        {"ref_type": valid_cite.ref_type.value, "ref_id": valid_cite.ref_id}
+                    ],
+                    "panel_focus": "timeline",
+                }
+            )
+        )
+
+    monkeypatch.setattr(chat_graph, "_invoke_bedrock_turn", _fake_bedrock)
+    res = chat_graph.run_chat_with_trace(
+        state=state,
+        user_role=UserRole.SOC_ANALYST,
+        message="Is there evidence of data exfiltration? If so, what was accessed and when?",
+    )
+    assert "exfil" in res.turn.message.lower() or "upload" in res.turn.message.lower()
+    assert "GAP-EXFIL-EGRESS" in res.turn.message
+    assert "7z.exe" in res.turn.message
+    assert "cited path has" not in res.turn.message.lower()
+    assert "1. Exfil detail" not in res.turn.message
+    assert res.turn.citations
 
 
 def test_bedrock_error_fails_loudly(monkeypatch) -> None:

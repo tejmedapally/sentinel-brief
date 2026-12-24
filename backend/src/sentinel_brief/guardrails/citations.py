@@ -3,17 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
 import re
 from typing import Any
 
 from sentinel_brief.models import (
     Citation,
-    CitationRefType,
     Incident,
     InvestigationState,
-    SourceAlert,
-    SourceType,
 )
 
 _INLINE_EVENT_RE = re.compile(r"\bEVT-\d+\b")
@@ -23,12 +19,6 @@ _INLINE_TECH_RE = re.compile(r"\bT\d{4}(?:\.\d{3})?\b")
 
 class CitationVerifyError(ValueError):
     """Raised when assistant citations are missing, invented, or inconsistent."""
-
-
-def _as_utc(dt: datetime) -> datetime:
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=UTC)
-    return dt.astimezone(UTC)
 
 
 def _index_allowed(
@@ -51,34 +41,6 @@ def _index_allowed(
     for item in incident.blast_radius:
         for cite in item.citations:
             add(cite)
-
-    alerts_by_id = {a.alert_id: a for a in state.all_alerts}
-    for aid in incident.alert_ids:
-        alert = alerts_by_id.get(aid)
-        if alert is None or alert.timestamp is None:
-            continue
-        add(
-            Citation(
-                ref_type=CitationRefType.ALERT,
-                ref_id=alert.alert_id,
-                source_type=None,
-                timestamp=_as_utc(alert.timestamp),
-                in_context_pad=alert.in_context_pad,
-            )
-        )
-        for eid in alert.related_event_ids:
-            key = ("event", eid)
-            if key not in index:
-                # Placeholder timestamp from alert if event cite not already present.
-                add(
-                    Citation(
-                        ref_type=CitationRefType.EVENT,
-                        ref_id=eid,
-                        source_type=SourceType.AUTH,
-                        timestamp=_as_utc(alert.timestamp),
-                        in_context_pad=alert.in_context_pad,
-                    )
-                )
     return index
 
 
@@ -104,7 +66,8 @@ def verify_message_references(
 ) -> None:
     """
     Validate inline EVT-*, ALT-*, and T####(.###) IDs mentioned in message prose.
-    Fail closed if the assistant cites an event, alert, or ATT&CK technique not in the active incident.
+    Fail closed if the assistant cites an event or ATT&CK technique not in the active incident.
+    Alert IDs are rejected because the evidence pack has no source alerts.
     """
     if not message:
         return
@@ -116,10 +79,9 @@ def verify_message_references(
             )
 
     for aid in sorted(set(_INLINE_ALERT_RE.findall(message))):
-        if ("alert", aid) not in allowed:
-            raise CitationVerifyError(
-                f"Unverified inline alert reference {aid} in message is not in the active incident evidence"
-            )
+        raise CitationVerifyError(
+            f"Unverified inline alert reference {aid} in message is not in the active incident evidence"
+        )
 
     allowed_tids = _allowed_techniques(incident)
     for tid in sorted(set(_INLINE_TECH_RE.findall(message))):

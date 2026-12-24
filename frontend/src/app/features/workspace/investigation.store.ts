@@ -9,8 +9,8 @@ import {
   type CoverageGapDto,
   type FindingDto,
   type InvestigationState,
+  type InvestigationSummary,
   type PanelFocus,
-  type SourceAlertDto,
   type TimelineEntryDto,
   type WorkflowTraceStep,
 } from '../../shared/api';
@@ -33,7 +33,7 @@ export interface EntityFocusTarget {
 export type InvestigationStatus = 'idle' | 'building' | 'ready' | 'empty' | 'error';
 export type DashboardPanelId = Exclude<PanelFocus, null>;
 /** Stage tabs: Brief owns chronology; Timeline tab removed as redundant. */
-export type EvidenceStageTab = 'brief' | Exclude<DashboardPanelId, 'timeline'>;
+export type EvidenceStageTab = 'brief' | 'blast_radius' | 'attack' | 'gaps';
 
 export type BriefSectionId = 'chronology' | 'scope' | 'gaps';
 
@@ -64,8 +64,6 @@ export function panelNavLabel(focus: PanelFocus): string | null {
       return 'View ATT&CK';
     case 'gaps':
       return 'View gaps';
-    case 'provenance':
-      return 'View provenance';
     default:
       return null;
   }
@@ -82,8 +80,6 @@ export function evidenceTabForFocus(focus: PanelFocus): EvidenceStageTab | null 
       return 'attack';
     case 'gaps':
       return 'gaps';
-    case 'provenance':
-      return 'provenance';
     default:
       return null;
   }
@@ -103,8 +99,9 @@ export class InvestigationStore {
   );
   private readonly entityFocusSignal = signal<EntityFocusTarget | null>(null);
   private readonly maximizedPanelSignal = signal<EvidenceStageTab | null>(null);
-  private readonly collectionStartSignal = signal<string | null>(null);
-  private readonly collectionEndSignal = signal<string | null>(null);
+  private readonly availableSignal = signal<InvestigationSummary[]>([]);
+  private readonly selectedPackSignal = signal<string | null>(null);
+  private readonly packEpochSignal = signal(0);
   private readonly buildTraceSignal = signal<WorkflowTraceStep[]>([]);
   private readonly chatTraceSignal = signal<WorkflowTraceStep[]>([]);
 
@@ -117,8 +114,9 @@ export class InvestigationStore {
   readonly citationFocus = this.citationFocusSignal.asReadonly();
   readonly entityFocus = this.entityFocusSignal.asReadonly();
   readonly maximizedPanel = this.maximizedPanelSignal.asReadonly();
-  readonly collectionStart = this.collectionStartSignal.asReadonly();
-  readonly collectionEnd = this.collectionEndSignal.asReadonly();
+  readonly available = this.availableSignal.asReadonly();
+  readonly selectedPack = this.selectedPackSignal.asReadonly();
+  readonly packEpoch = this.packEpochSignal.asReadonly();
   readonly buildTrace = this.buildTraceSignal.asReadonly();
   readonly chatTrace = this.chatTraceSignal.asReadonly();
 
@@ -158,30 +156,42 @@ export class InvestigationStore {
     return this.activeIncident()?.gaps ?? [];
   });
 
-  readonly alerts = computed<SourceAlertDto[]>(() => {
-    return this.stateSignal()?.alerts ?? [];
-  });
-
   openOrBuild(): void {
     this.statusSignal.set('building');
     this.errorSignal.set(null);
-    this.api.getState().subscribe({
-      next: (state) => {
-        if (this.missingAttackEnrichment(state)) {
-          this.build();
-          return;
-        }
-        this.applyState(state);
+    this.api.list().subscribe({
+      next: (res) => {
+        const packs = res.investigations ?? [];
+        this.availableSignal.set(packs);
+        const selected =
+          this.selectedPackSignal() ??
+          packs[0]?.pack_name ??
+          null;
+        this.selectPackInternal(selected, { reload: true });
       },
-      error: () => this.build(),
+      error: (err: unknown) => {
+        this.statusSignal.set('error');
+        this.errorSignal.set(this.toMessage(err));
+      },
     });
   }
 
+  selectPack(packName: string): void {
+    if (!packName || packName === this.selectedPackSignal()) {
+      return;
+    }
+    this.clearInvestigationView();
+    this.packEpochSignal.update((n) => n + 1);
+    this.selectPackInternal(packName, { reload: true });
+  }
+
   build(body: BuildInvestigationRequest = {}): void {
+    const packName = body.pack_name ?? this.selectedPackSignal() ?? undefined;
     this.statusSignal.set('building');
     this.errorSignal.set(null);
+    this.api.usePack(packName ?? null);
     this.api
-      .build(body)
+      .build(packName ? { pack_name: packName } : {})
       .pipe(
         tap((state) => this.applyState(state)),
         catchError((err: unknown) => {
@@ -194,20 +204,7 @@ export class InvestigationStore {
   }
 
   refresh(): void {
-    const s = this.stateSignal();
-    if (!s) {
-      this.build();
-      return;
-    }
-    this.build({
-      window_start: s.window_start,
-      window_end: s.window_end,
-      context_pad_minutes: s.context_pad_minutes,
-    });
-  }
-
-  applyTimeWindow(change: BuildInvestigationRequest): void {
-    this.build(change);
+    this.build();
   }
 
   setPanelFocus(focus: PanelFocus): void {
@@ -317,20 +314,43 @@ export class InvestigationStore {
     this.citationFocusSignal.set(null);
     this.entityFocusSignal.set(null);
     this.maximizedPanelSignal.set(null);
-    this.collectionStartSignal.set(null);
-    this.collectionEndSignal.set(null);
+    this.availableSignal.set([]);
+    this.selectedPackSignal.set(null);
+    this.packEpochSignal.set(0);
+    this.api.usePack(null);
     this.buildTraceSignal.set([]);
     this.chatTraceSignal.set([]);
   }
 
-  selectIncident(incidentId: string): void {
-    if (!incidentId || this.stateSignal()?.active_incident_id === incidentId) {
+  private selectPackInternal(
+    packName: string | null,
+    options: { reload: boolean },
+  ): void {
+    this.selectedPackSignal.set(packName);
+    this.api.usePack(packName);
+    if (!options.reload) {
       return;
     }
+    if (!packName) {
+      this.statusSignal.set('error');
+      this.errorSignal.set('No SIEM investigation packs are available.');
+      return;
+    }
+    this.loadSelected();
+  }
+
+  private loadSelected(): void {
+    const packName = this.selectedPackSignal();
     this.statusSignal.set('building');
     this.errorSignal.set(null);
-    this.api.getState(incidentId).subscribe({
-      next: (state) => this.applyState(state),
+    this.api.getState(packName).subscribe({
+      next: (state) => {
+        if (this.missingAttackEnrichment(state)) {
+          this.build();
+          return;
+        }
+        this.applyState(state);
+      },
       error: (err: unknown) => {
         this.statusSignal.set('error');
         this.errorSignal.set(this.toMessage(err));
@@ -338,15 +358,21 @@ export class InvestigationStore {
     });
   }
 
+  private clearInvestigationView(): void {
+    this.stateSignal.set(null);
+    this.panelFocusSignal.set(null);
+    this.chatFocusEpochSignal.set(0);
+    this.citationFocusSignal.set(null);
+    this.entityFocusSignal.set(null);
+    this.maximizedPanelSignal.set(null);
+    this.buildTraceSignal.set([]);
+    this.chatTraceSignal.set([]);
+  }
+
   private applyState(state: InvestigationState): void {
     this.stateSignal.set(state);
     if (state.workflow_trace?.length) {
       this.buildTraceSignal.set([...state.workflow_trace]);
-    }
-    if (!this.collectionStartSignal()) {
-      // First successful build establishes collection bounds for the time control.
-      this.collectionStartSignal.set(state.window_start);
-      this.collectionEndSignal.set(state.window_end);
     }
     const active =
       state.incidents.find((i) => i.incident_id === state.active_incident_id) ??

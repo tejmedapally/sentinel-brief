@@ -17,10 +17,13 @@ dependencies = [
     "langsmith>=0.16.12",
     "mangum>=0.22.0",
     "mcp>=1.30.0",
+    "mitreattack-python>=6.5.0",
+    "networkx>=3.7",
     "passlib[argon2]>=1.9.6",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "pyjwt>=2.15.1",
+    "pysigma>=2.5.0",
     "python-multipart>=0.0.34",
     "uvicorn[standard]>=0.57.0",
 ]

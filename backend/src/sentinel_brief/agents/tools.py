@@ -53,12 +53,6 @@ def tool_get_event(event_id: str) -> str:
         return _dumps({"error": str(exc), "event": None})
 
 
-@tool("list_alerts")
-def tool_list_alerts(scenario_id: str | None = None) -> str:
-    """List preserved source SIEM alerts, optionally filtered by scenario_id."""
-    return _dumps(mcp_tools.list_alerts(scenario_id=scenario_id))
-
-
 @tool("lookup_attack_technique")
 def tool_lookup_attack_technique(technique_id: str) -> str:
     """Look up a MITRE ATT&CK technique (e.g. T1059.001) in the local STIX catalogue."""
@@ -68,13 +62,34 @@ def tool_lookup_attack_technique(technique_id: str) -> str:
         return _dumps({"error": str(exc), "technique": None})
 
 
+@tool("get_graph_slice")
+def tool_get_graph_slice(
+    event_id: str | None = None,
+    host: str | None = None,
+    username: str | None = None,
+    hops: int = 1,
+) -> str:
+    """Fetch a bounded NetworkX graph slice around an event, host, or account."""
+    try:
+        return _dumps(
+            mcp_tools.get_graph_slice(
+                event_id=event_id,
+                host=host,
+                username=username,
+                hops=hops,
+            )
+        )
+    except (LookupError, ValueError) as exc:
+        return _dumps({"error": str(exc), "nodes": [], "edges": [], "events": []})
+
+
 def get_chat_tools() -> list[BaseTool]:
     """Return read-only evidence tools bound to the chat LLM."""
     return [
         tool_search_events,
         tool_get_event,
-        tool_list_alerts,
         tool_lookup_attack_technique,
+        tool_get_graph_slice,
     ]
 
 

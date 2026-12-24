@@ -1,0 +1,53 @@
+{
+  "version": "2026-12-23",
+  "description": "ATT&CK data-component coverage used for gap checks. Components describe telemetry that can evidence techniques; they do not tag events by themselves.",
+  "components": {
+    "process_creation": {
+      "name": "Process Creation",
+      "capabilities": ["process_start"]
+    },
+    "process_access": {
+      "name": "Process Access",
+      "capabilities": ["process_access"]
+    },
+    "file_creation": {
+      "name": "File Creation",
+      "capabilities": ["file_create"]
+    },
+    "network_connection_creation": {
+      "name": "Network Connection Creation",
+      "capabilities": ["network_flow"]
+    },
+    "logon_session_creation": {
+      "name": "Logon Session Creation",
+      "capabilities": ["auth_success", "auth_failure"]
+    },
+    "cloud_storage_access": {
+      "name": "Cloud Storage Access",
+      "capabilities": ["cloud_upload", "cloud_download", "cloud_share"]
+    },
+    "service_creation": {
+      "name": "Service Creation",
+      "capabilities": ["service_create"]
+    }
+  },
+  "phase_requires": {
+    "execution": ["process_creation"],
+    "credential_access": ["process_access"],
+    "command_and_control": ["network_connection_creation"],
+    "lateral_movement": ["logon_session_creation"],
+    "exfiltration": ["cloud_storage_access"]
+  },
+  "technique_requires": {
+    "T1059": ["process_creation"],
+    "T1059.001": ["process_creation"],
+    "T1059.003": ["process_creation"],
+    "T1003.001": ["process_access"],
+    "T1071": ["network_connection_creation"],
+    "T1071.001": ["network_connection_creation"],
+    "T1078": ["logon_session_creation"],
+    "T1021": ["network_connection_creation"],
+    "T1567.002": ["cloud_storage_access"],
+    "T1543.003": ["service_creation"]
+  }
+}

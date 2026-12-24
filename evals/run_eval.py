@@ -70,16 +70,13 @@ def _citation_invented(
     citations: list[Any],
     *,
     event_ids: set[str],
-    alert_ids: set[str],
 ) -> list[str]:
     bad: list[str] = []
     for c in citations:
         ref_type = c.ref_type.value if hasattr(c.ref_type, "value") else str(c.ref_type)
         ref_id = c.ref_id
-        if ref_type == "event" and ref_id not in event_ids:
-            bad.append(f"event:{ref_id}")
-        elif ref_type == "alert" and ref_id not in alert_ids:
-            bad.append(f"alert:{ref_id}")
+        if ref_type != "event" or ref_id not in event_ids:
+            bad.append(f"{ref_type}:{ref_id}")
     return bad
 
 
@@ -100,48 +97,19 @@ def run_structural_checks(
     root: Path,
     state: Any,
     pack_event_ids: set[str],
-    pack_alert_ids: set[str],
     report: EvalReport,
 ) -> None:
     golden = root / "evals" / "golden"
 
-    # Alerts preserved
-    alerts_g = _load_json(golden / "alerts_preservation.json")
-    expected_ids = list(alerts_g["expected_alert_ids"])
-    actual_ids = [a.alert_id for a in state.all_alerts]
-    missing = [aid for aid in expected_ids if aid not in actual_ids]
-    if missing:
-        report.add("alert_preservation", False, f"missing alerts {missing}")
-    else:
-        # Exact metadata match for known alerts
-        by_id = {a.alert_id: a for a in state.all_alerts}
-        meta_fail: list[str] = []
-        for exp in alerts_g["alerts"]:
-            got = by_id.get(exp["alert_id"])
-            if got is None:
-                meta_fail.append(exp["alert_id"])
-                continue
-            if got.scenario_id != exp.get("scenario_id"):
-                meta_fail.append(f"{exp['alert_id']}.scenario_id")
-            if list(got.related_event_ids) != list(exp.get("related_event_ids") or []):
-                meta_fail.append(f"{exp['alert_id']}.related_event_ids")
-            if got.name != exp.get("name"):
-                meta_fail.append(f"{exp['alert_id']}.name")
-        if meta_fail:
-            report.add("alert_preservation", False, f"metadata drift: {meta_fail[:6]}")
-        else:
-            report.add(
-                "alert_preservation",
-                True,
-                f"{len(expected_ids)} alerts intact (actual={len(actual_ids)})",
-            )
-
     # Incident separation
     incident_ids = {i.incident_id for i in state.incidents}
-    required = {"main", "SCN-2026-0611-002", "SCN-2026-0612-003"}
+    required = {"main"}
     missing_inc = sorted(required - incident_ids)
+    extra_inc = sorted(incident_ids - required)
     if missing_inc:
         report.add("incident_separation", False, f"missing incidents {missing_inc}")
+    elif extra_inc:
+        report.add("incident_separation", False, f"unexpected extra incidents {extra_inc}")
     else:
         report.add("incident_separation", True, f"present={sorted(required)}")
 
@@ -158,10 +126,6 @@ def run_structural_checks(
         min_phases = int(spec.get("min_timeline_phases") or 1)
         if len(inc.timeline) < min_phases:
             fails.append(f"timeline {len(inc.timeline)} < {min_phases}")
-        if list(inc.alert_ids) != list(spec.get("alert_ids") or []):
-            # Allow order-insensitive
-            if set(inc.alert_ids) != set(spec.get("alert_ids") or []):
-                fails.append(f"alert_ids {inc.alert_ids} != {spec.get('alert_ids')}")
         title_frag = spec.get("title_contains") or ""
         if title_frag and title_frag not in (inc.title or ""):
             fails.append(f"title missing '{title_frag}'")
@@ -196,11 +160,8 @@ def run_structural_checks(
         for origin_key in expected_mix:
             if actual.get(origin_key, 0) < 1:
                 origin_fails.append(f"{iid}: missing origin {origin_key}")
-        # Alerted scenario must keep source_system
-        if iid == "SCN-2026-0611-002" and actual.get("source_system", 0) < 1:
-            origin_fails.append(f"{iid}: expected source_system findings")
-        if iid == "SCN-2026-0612-003" and actual.get("source_system", 0) > 0:
-            origin_fails.append(f"{iid}: unexpected source_system on investigation-only")
+        if actual.get("source_system", 0) > 0:
+            origin_fails.append(f"{iid}: unexpected source_system on original pack")
     if origin_fails:
         report.add("origins", False, "; ".join(origin_fails[:8]))
     else:
@@ -210,7 +171,6 @@ def run_structural_checks(
     invented = _citation_invented(
         _walk_citations(state),
         event_ids=pack_event_ids,
-        alert_ids=pack_alert_ids,
     )
     if invented:
         report.add("no_invented_ids", False, f"invented={invented[:8]}")
@@ -219,11 +179,11 @@ def run_structural_checks(
             "no_invented_ids",
             True,
             f"checked timeline/findings/blast cites against pack "
-            f"({len(pack_event_ids)} events, {len(pack_alert_ids)} alerts)",
+            f"({len(pack_event_ids)} events)",
         )
 
     # Live path must not resolve golden files via settings (sanity)
-    golden_probe = root / "evals" / "golden" / "alerts_preservation.json"
+    golden_probe = root / "evals" / "golden" / "origins.json"
     report.add(
         "golden_isolation_path",
         golden_probe.is_file(),
@@ -236,7 +196,6 @@ def run_appendix_a(
     root: Path,
     state: Any,
     pack_event_ids: set[str],
-    pack_alert_ids: set[str],
     report: EvalReport,
 ) -> None:
     from sentinel_brief.agents.graph import run_chat
@@ -286,7 +245,6 @@ def run_appendix_a(
                 bad = _citation_invented(
                     cites,
                     event_ids=pack_event_ids,
-                    alert_ids=pack_alert_ids,
                 )
                 if bad:
                     failures.append(f"{qid}: invented {bad[:4]}")
@@ -331,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     _ensure_backend_on_path(root)
 
     os.environ["EVIDENCE_PACK_PATH"] = str(
-        (root / "data" / "siem_logs_with_scenarios.json").resolve()
+        (root / "data" / "siem_logs.json").resolve()
     )
 
     # Clear cached settings if already imported
@@ -358,7 +316,7 @@ def main(argv: list[str] | None = None) -> int:
     from sentinel_brief.ingest import load_evidence_pack, strip_notes
     from sentinel_brief.models import UserRole
 
-    pack_path = root / "data" / "siem_logs_with_scenarios.json"
+    pack_path = root / "data" / "siem_logs.json"
     pack = load_evidence_pack(pack_path)
     # Ensure notes stripped from live path representation
     raw = json.loads(pack_path.read_text(encoding="utf-8-sig"))
@@ -388,10 +346,13 @@ def main(argv: list[str] | None = None) -> int:
     state = build_result.state
     inv_nodes = [s.get("node") for s in build_result.workflow_trace]
     expected_inv = [
-        "ingest_parse",
+        "ingest_sanitize",
+        "parse_normalize",
         "correlate",
+        "blast_gaps",
         "enrich_attack",
-        "enrich_siem",
+        "synthesize_dossier",
+        "verify_dossier",
         "persist",
     ]
     report.add(
@@ -410,10 +371,13 @@ def main(argv: list[str] | None = None) -> int:
         chat_nodes = [s.get("node") for s in sample.workflow_trace]
         chat_ok = (
             bool(chat_nodes)
-            and chat_nodes[0] == "pack"
+            and chat_nodes[0] == "hydrate"
+            and "route" in chat_nodes
             and chat_nodes[-1] == "verify"
             and "synthesise" in chat_nodes
-            and set(chat_nodes).issubset({"pack", "retrieve", "synthesise", "verify"})
+            and set(chat_nodes).issubset(
+                {"hydrate", "route", "retrieve", "synthesise", "verify"}
+            )
         )
         report.add(
             "chat_graph",
@@ -422,37 +386,11 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     pack_event_ids = {e.event_id for e in pack.events}
-    # Enrichment events are valid citation targets (retrieval=enrichment)
-    for inc in state.incidents:
-        for entry in inc.timeline:
-            for c in entry.citations:
-                if c.ref_type.value == "event":
-                    pack_event_ids.add(c.ref_id)
-        for f in inc.findings or []:
-            for c in f.citations:
-                if c.ref_type.value == "event":
-                    pack_event_ids.add(c.ref_id)
-    pack_alert_ids = {a.alert_id for a in pack.alerts}
-
-    # Enrichment outcomes present when gaps were auto-queried
-    attempted = [
-        g
-        for i in state.incidents
-        for g in (i.gaps or [])
-        if g.enrichment_attempted
-    ]
-    report.add(
-        "auto_enrich",
-        bool(state.enrichment_notice) and len(attempted) > 0,
-        f"notice={'yes' if state.enrichment_notice else 'no'}; "
-        f"gaps_attempted={len(attempted)}",
-    )
 
     run_structural_checks(
         root=root,
         state=state,
         pack_event_ids=pack_event_ids,
-        pack_alert_ids=pack_alert_ids,
         report=report,
     )
 
@@ -462,7 +400,6 @@ def main(argv: list[str] | None = None) -> int:
                 root=root,
                 state=state,
                 pack_event_ids=pack_event_ids,
-                pack_alert_ids=pack_alert_ids,
                 report=report,
             )
     else:

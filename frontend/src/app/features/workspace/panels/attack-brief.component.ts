@@ -78,8 +78,8 @@ export type { BriefSectionId };
         }
         @case ('empty') {
           <app-empty-state
-            title="No brief for this window"
-            detail="Widen the focus window or Refresh after evidence is available."
+            title="No brief for this investigation"
+            detail="Refresh after evidence is available."
           />
         }
         @default {
@@ -304,9 +304,6 @@ export type { BriefSectionId };
                               <div class="brief__gap-meta">
                                 <span class="brief__gap-id">{{
                                   gap.gap_id
-                                }}</span>
-                                <span class="brief__gap-out">{{
-                                  gap.enrichment_outcome
                                 }}</span>
                               </div>
                               <p class="brief__gap-desc">
@@ -651,12 +648,6 @@ export type { BriefSectionId };
       text-transform: uppercase;
       color: var(--sb-color-accent);
       padding-top: 0.15rem;
-    }
-
-    .brief__gap-out {
-      font-size: 0.72rem;
-      color: color-mix(in srgb, var(--sb-color-text) 55%, transparent);
-      margin-left: auto;
     }
 
     .brief__gap-meta {

@@ -7,51 +7,26 @@
     "investigation_id",
     "window_start",
     "window_end",
-    "context_pad_minutes",
-    "query_start",
-    "query_end",
     "evidence_hash",
     "built_at",
     "incidents",
-    "alerts",
-    "attack_catalogue_version"
+    "attack_catalogue_version",
+    "pack_sha256",
+    "pack_name"
   ],
   "properties": {
     "investigation_id": { "type": "string" },
-    "window_start": { "type": "string", "format": "date-time" },
-    "window_end": { "type": "string", "format": "date-time" },
-    "context_pad_minutes": { "type": "integer", "minimum": 0 },
-    "query_start": { "type": "string", "format": "date-time" },
-    "query_end": { "type": "string", "format": "date-time" },
+    "window_start": { "type": "string", "format": "date-time", "description": "Display-only start shown in the workspace" },
+    "window_end": { "type": "string", "format": "date-time", "description": "Display-only end shown in the workspace" },
     "evidence_hash": { "type": "string" },
     "built_at": { "type": "string", "format": "date-time" },
     "active_incident_id": { "type": ["string", "null"] },
-    "enrichment_notice": { "type": ["string", "null"] },
     "attack_catalogue_version": { "type": "string" },
+    "pack_sha256": { "type": "string" },
+    "pack_name": { "type": "string" },
     "workflow_trace": {
       "type": "array",
       "items": { "$ref": "#/$defs/workflow_trace_step" }
-    },
-    "alerts": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["alert_id", "name", "severity", "related_event_ids"],
-        "properties": {
-          "alert_id": { "type": "string" },
-          "name": { "type": "string" },
-          "severity": { "type": "string" },
-          "related_event_ids": {
-            "type": "array",
-            "items": { "type": "string" }
-          },
-          "scenario_id": { "type": ["string", "null"] },
-          "timestamp": { "type": ["string", "null"] },
-          "source_system": { "type": "string" },
-          "in_context_pad": { "type": "boolean" }
-        },
-        "additionalProperties": false
-      }
     },
     "incidents": {
       "type": "array",
@@ -74,7 +49,6 @@
           "is_default_candidate": { "type": "boolean" },
           "summary": { "type": "string" },
           "finding_ids": { "type": "array", "items": { "type": "string" } },
-          "alert_ids": { "type": "array", "items": { "type": "string" } },
           "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
           "timeline": { "type": "array", "items": { "$ref": "#/$defs/timeline_entry" } },
           "blast_radius": {
@@ -107,11 +81,10 @@
       "type": "object",
       "required": ["ref_type", "ref_id", "timestamp"],
       "properties": {
-        "ref_type": { "type": "string", "enum": ["event", "alert"] },
+        "ref_type": { "type": "string", "enum": ["event"] },
         "ref_id": { "type": "string" },
         "source_type": { "type": ["string", "null"] },
-        "timestamp": { "type": "string" },
-        "in_context_pad": { "type": "boolean" }
+        "timestamp": { "type": "string" }
       },
       "additionalProperties": false
     },
@@ -197,18 +170,13 @@
     },
     "gap": {
       "type": "object",
-      "required": ["gap_id", "description", "enrichment_attempted", "enrichment_outcome"],
+      "required": ["gap_id", "description"],
       "properties": {
         "gap_id": { "type": "string" },
         "description": { "type": "string" },
         "limits_confidence_for": {
           "type": "array",
           "items": { "type": "string" }
-        },
-        "enrichment_attempted": { "type": "boolean" },
-        "enrichment_outcome": {
-          "type": "string",
-          "enum": ["filled", "empty", "error", "not_run"]
         }
       },
       "additionalProperties": false

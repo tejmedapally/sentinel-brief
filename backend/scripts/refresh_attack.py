@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Refresh bundled ATT&CK catalogue under data/attack/ (T034).
 
-Default: rewrite curated techniques.json + version.json (offline-safe).
-Optional: --from-stix PATH to extract technique id/name/tactics from Enterprise STIX.
+Pass --from-stix PATH to extract every Enterprise technique id/name/tactic.
+Pass --curated to rewrite the small demo subset.
 Never fetch MITRE on the live request path — run this script explicitly.
 """
 
@@ -92,6 +92,8 @@ def _from_stix(path: Path) -> list[dict]:
             continue
         if obj.get("type") != "attack-pattern":
             continue
+        if obj.get("revoked") or obj.get("x_mitre_deprecated"):
+            continue
         ext = (obj.get("external_references") or [{}])[0]
         tid = str(ext.get("external_id") or "").strip()
         name = str(obj.get("name") or "").strip()
@@ -123,16 +125,23 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Catalogue version string written to version.json",
     )
+    parser.add_argument(
+        "--curated",
+        action="store_true",
+        help="Rewrite the small curated demo subset instead of a STIX extract",
+    )
     args = parser.parse_args(argv)
 
     if args.from_stix is not None:
         techniques = _from_stix(args.from_stix)
         version = args.version or f"stix-{args.from_stix.stem}"
-        source = str(args.from_stix)
-    else:
+        source = args.from_stix.name
+    elif args.curated:
         techniques = list(_CURATED)
         version = args.version or "17.1-curated-demo"
         source = "bundled-techniques.json"
+    else:
+        parser.error("pass --from-stix PATH or --curated")
 
     _write_bundle(techniques, version=version, source=source)
     print(f"Wrote {len(techniques)} techniques → {TECHNIQUES_PATH}")

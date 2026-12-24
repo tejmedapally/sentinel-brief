@@ -1,9 +1,13 @@
 ﻿"""Application settings loaded from environment / .env (T008)."""
 from functools import lru_cache
 from pathlib import Path
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=str(_BACKEND_ROOT / ".env"),
@@ -34,6 +38,10 @@ class Settings(BaseSettings):
     langsmith_api_key: str = Field(default="", alias="LANGSMITH_API_KEY")
     langsmith_tracing: bool = Field(default=True, alias="LANGSMITH_TRACING")
     langsmith_project: str = Field(default="sentinel-brief", alias="LANGSMITH_PROJECT")
+    langsmith_endpoint: str = Field(
+        default="https://api.smith.langchain.com",
+        alias="LANGSMITH_ENDPOINT",
+    )
     # Storage (DynamoDB: set DYNAMODB_ENDPOINT_URL for local Docker, leave blank for AWS)
     dynamodb_endpoint_url: str = Field(default="", alias="DYNAMODB_ENDPOINT_URL")
     ddb_table_app: str = Field(default="sentinel-brief-app", alias="DDB_TABLE_APP")
@@ -43,25 +51,38 @@ class Settings(BaseSettings):
     )
     # Evidence paths
     evidence_pack_path: str = Field(
-        default="../data/siem_logs_with_scenarios.json",
+        default="../data/siem_logs.json",
         alias="EVIDENCE_PACK_PATH",
-    )
-    evidence_enrichment_path: str = Field(
-        default="../data/siem_enrichment_mock.json",
-        alias="EVIDENCE_ENRICHMENT_PATH",
     )
     attack_catalogue_path: str = Field(
         default="../data/attack",
         alias="ATTACK_CATALOGUE_PATH",
     )
-    # Investigation defaults
-    context_pad_minutes: int = Field(default=60, alias="CONTEXT_PAD_MINUTES")
+    detections_path: str = Field(
+        default="../data/detections",
+        alias="DETECTIONS_PATH",
+    )
+    canonical_schema_path: str = Field(
+        default="../data/schema/canonical_fields.json",
+        alias="CANONICAL_SCHEMA_PATH",
+    )
+    data_components_path: str = Field(
+        default="../data/attack/data_components.json",
+        alias="DATA_COMPONENTS_PATH",
+    )
+    dossier_path: str = Field(
+        default=".cache/investigation_dossier.json",
+        alias="DOSSIER_PATH",
+    )
+    investigation_llm: bool = Field(default=True, alias="INVESTIGATION_LLM")
 
     def resolve_path(self, path_str: str) -> Path:
         path = Path(path_str)
         if path.is_absolute():
             return path
         return (_BACKEND_ROOT / path).resolve()
+
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()

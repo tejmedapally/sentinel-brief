@@ -9,7 +9,7 @@ v1 supports **two** roles, matching the product brief (SOC analyst and CISO).
 
 | Role | Who | Capabilities | Default answer style |
 |---|---|---|---|
-| `soc_analyst` | Tier 1–2 SOC | Sign in/out; cited Q&A; full timeline, findings, ATT&CK, gaps, source alerts vs investigation-only; inspect citations; sees auto-enrichment notices; answers near-term containment / IR-style questions | Detailed timeline, technique IDs, evidence chains; operational next steps when asked |
+| `soc_analyst` | Tier 1–2 SOC | Sign in/out; cited Q&A; full timeline, findings, ATT&CK, gaps; inspect citations; sees auto-enrichment notices; answers near-term containment / IR-style questions | Detailed timeline, technique IDs, evidence chains; operational next steps when asked |
 | `ciso` | Security executive | Sign in/out; same underlying investigation; executive summary views; blast radius, confidence, and gaps; sees auto-enrichment notices | Concise leadership language, residual risk, citations retained |
 
 **Auth (v1):** Seeded accounts (at least one per role), password hashing, session or JWT, logout, protected APIs.  
@@ -29,9 +29,9 @@ without weakening citation or golden-eval gates.
 
 | Area | Target |
 |---|---|
-| Accuracy | Golden eval pass (reconstruction, origins, alert preservation, citations); zero invented IDs; ATT&CK IDs resolve in the pinned catalogue |
+| Accuracy | Golden eval pass (reconstruction, origins, citations); zero invented IDs; ATT&CK IDs resolve in the pinned catalogue |
 | Cost | Near-zero idle (no ALB / provisioned concurrency unless justified); AWS Budgets alert; reserved concurrency; smaller/cheaper model for routine steps, stronger model for final cited synthesis; ATT&CK bundled locally; prompt caching only for small stable prefixes |
-| Latency | Warm Q&A p95 ≤ 30s; cold investigation rebuild ≤ 90s; cached standard queries ≤ 3s; never skip the verifier to hit latency targets |
+| Latency | Hydrated high-level Q&A target < 2s when the model path allows; warm Q&A p95 ≤ 30s; cold investigation rebuild ≤ 90s; cached standard queries ≤ 3s; never skip the verifier to hit latency targets |
 | Effectiveness metrics | Measure time-to-first-cited-timeline and time to complete the standard query set vs the product baseline (6–8 hours manual correlation); do not publish unmeasured savings |
 
 ## Evidence and enrichment
@@ -56,8 +56,9 @@ Claude/agent systems.
 
 ### Solution design
 
-- Keep deterministic work (correlate, verify, catalogue lookup) separate from model work
-  (narrate, propose mappings).
+- Keep deterministic work (ingest, parse, NetworkX correlate, Sigma match, verify, catalogue
+  lookup) separate from model work (bounded STIX-assisted ATT&CK proposals, dossier narrative,
+  chat answers).
 - Use a small orchestrator plus named subagents; grant each agent only the tools it needs.
 - Record material tradeoffs as ADRs (`docs/adr/` or the feature plan).
 - Keep deployment (Lambda + LangGraph + Bedrock) consistent with data-handling and cost constraints.
@@ -80,7 +81,8 @@ Claude/agent systems.
   when Bedrock or MCP is unavailable (cached response, structured findings without narrative, or
   a clear error — never uncited invention).
 - Instrument LangSmith (and basic app metrics) for latency, tokens, tool errors, guardrail hits,
-  and cache hits.
+  and cache hits. Configure `LANGSMITH_ENDPOINT` for the org’s region; tracing stays off without
+  an API key. Never trace `note`, golden contents, secrets, or credentials.
 
 ### Evaluation
 

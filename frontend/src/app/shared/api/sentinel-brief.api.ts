@@ -42,8 +42,8 @@ export class SentinelBriefApi {
     return this.investigationsApi.build(body);
   }
 
-  getInvestigationState(incidentId?: string): Observable<InvestigationState> {
-    return this.investigationsApi.getState(incidentId);
+  getInvestigationState(): Observable<InvestigationState> {
+    return this.investigationsApi.getState();
   }
 
   chat(body: ChatRequest): Observable<ChatResponse> {

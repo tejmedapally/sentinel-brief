@@ -30,4 +30,8 @@ def _stub_investigation_repo(monkeypatch: pytest.MonkeyPatch) -> _FakeInvestigat
     repo = _FakeInvestigationRepo()
     monkeypatch.setattr(investigation_graph, "get_investigation_repository", lambda: repo)
     monkeypatch.setattr(correlate_build, "get_investigation_repository", lambda: repo)
+    monkeypatch.setattr(
+        "sentinel_brief.agents.investigation_llm.investigation_llm_enabled",
+        lambda: False,
+    )
     return repo

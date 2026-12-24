@@ -12,7 +12,7 @@ mcp = FastMCP(
     name="sentinel-brief-evidence",
     instructions=(
         "Read-only SIEM evidence tools for Sentinel Brief. "
-        "Never invent event or alert IDs. Results contain no note annotations."
+        "Never invent event IDs. Results contain no note annotations."
     ),
 )
 
@@ -50,44 +50,29 @@ def get_event(event_id: str) -> dict[str, Any]:
 
 
 @mcp.tool(
-    name="list_alerts",
-    description="List preserved source alerts; optionally filter by scenario_id.",
-)
-def list_alerts(scenario_id: str | None = None) -> dict[str, Any]:
-    return evidence_tools.list_alerts(scenario_id=scenario_id)
-
-
-@mcp.tool(
-    name="query_siem_enrichment",
-    description=(
-        "Request extra SIEM details for a coverage gap. "
-        "May return an empty event list with a user-safe notice."
-    ),
-)
-def query_siem_enrichment(
-    reason: str,
-    gap_id: str | None = None,
-    hosts: list[str] | None = None,
-    source_types: list[str] | None = None,
-    time_start: str | None = None,
-    time_end: str | None = None,
-) -> dict[str, Any]:
-    return evidence_tools.query_siem_enrichment(
-        reason=reason,
-        gap_id=gap_id,
-        hosts=hosts,
-        source_types=source_types,
-        time_start=time_start,
-        time_end=time_end,
-    )
-
-
-@mcp.tool(
     name="lookup_attack_technique",
     description="Look up a MITRE ATT&CK technique ID (e.g. T1059.001) in the bundled local STIX catalogue.",
 )
 def lookup_attack_technique(technique_id: str) -> dict[str, Any]:
     return evidence_tools.lookup_attack_technique(technique_id=technique_id)
+
+
+@mcp.tool(
+    name="get_graph_slice",
+    description="Fetch a bounded NetworkX graph slice around an event, host, or account.",
+)
+def get_graph_slice(
+    event_id: str | None = None,
+    host: str | None = None,
+    username: str | None = None,
+    hops: int = 1,
+) -> dict[str, Any]:
+    return evidence_tools.get_graph_slice(
+        event_id=event_id,
+        host=host,
+        username=username,
+        hops=hops,
+    )
 
 
 def create_evidence_mcp() -> FastMCP:

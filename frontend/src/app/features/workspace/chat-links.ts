@@ -19,12 +19,8 @@ const NAV_PATTERNS: { re: RegExp; focus: Exclude<PanelFocus, null> }[] = [
     focus: 'gaps',
   },
   {
-    re: /\*\*Blast\*\*\s*(?:radius\s*)?panel|blast radius|\*\*Blast\*\*/gi,
+    re: /\*\*Blast\*\*\s*(?:radius\s*)?panel|Blast\s+panel|blast radius|\*\*Blast\*\*/gi,
     focus: 'blast_radius',
-  },
-  {
-    re: /\*\*Provenance\*\*\s*panel|Provenance\s*panel|\*\*Provenance\*\*/gi,
-    focus: 'provenance',
   },
 ];
 
@@ -55,7 +51,7 @@ export function parseChatLinks(
     }
   }
 
-  const citeRe = /\b(event|alert):([A-Za-z0-9._-]+)\b/gi;
+  const citeRe = /\b(event):([A-Za-z0-9._-]+)\b/gi;
   let cm: RegExpExecArray | null;
   while ((cm = citeRe.exec(text)) !== null) {
     const refType = cm[1]!.toLowerCase() as Citation['ref_type'];

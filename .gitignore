@@ -45,3 +45,5 @@ npm-debug.log*
 
 # LangSmith / local caches
 .langsmith/
+backend/.cache/
+data/attack/.generated-attack-stix.json
