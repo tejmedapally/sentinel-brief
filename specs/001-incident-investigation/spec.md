@@ -31,7 +31,7 @@
 
 ### Post-Implementation Refinements (Synced 2026-12-23)
 
-- **Two-phase pipeline**: Investigation builds run `ingest_sanitize → parse_normalize → correlate → blast_gaps → enrich_attack → synthesize_dossier → verify_dossier → persist`. Chat runs `hydrate → route → [retrieve if drill-down] → synthesise → verify`. Event IDs, citations, phases, and Sigma technique IDs stay deterministic.
+- **Two-phase pipeline**: Investigation builds run `ingest_sanitize → parse_normalize → [detect_sigmahq | detect_custom | detect_outliers] → correlate → blast_gaps → enrich_attack → synthesize_dossier → verify_dossier → persist`. Chat runs `hydrate → route → [retrieve if drill-down] → synthesise → verify`. Event IDs, citations, phases, and Sigma technique IDs stay deterministic.
 - **Concise, question-specific chat**: After citation verification, chat returns a short cited answer and panel links. Timeline walkthrough, initial access, exfiltration, containment, and overview questions receive distinct answers. Detail remains in Brief, Blast, ATT&CK, and Gaps.
 - **Header chrome**: The investigation selector and source legend sit in the workspace header so the evidence stage rises. The side rail is reserved for building, error, and empty notes.
 - **LangSmith runtime**: Tracing starts only when a key is present and tracing is enabled. The client uses the configured regional `LANGSMITH_ENDPOINT`. `GET /health` reports `langsmith` as `enabled` or `disabled`. Traces include `user_id`, `role`, and `template_id`/`version`, and redact `note`, secrets, and golden paths.
@@ -108,16 +108,16 @@ SOC analyst and CISO users sign in and ask natural-language questions (including
 
 ### User Story 5 - Situational dashboard with visual panels (Priority: P2)
 
-After sign-in, the user works in a clean investigation workspace: chat plus a small set of visual panels that render the same verified investigation state. Panels help the user understand the situation faster than chat text alone. Layout stays uncluttered, easy to navigate, and shows only information needed for the user’s role. Panels share one visual theme and can be maximized for focused reading.
+After sign-in, the user works in a clean investigation workspace: chat plus a small set of visual panels that render the same verified investigation state. Panels help the user understand the situation faster than chat text alone. Layout stays uncluttered, easy to navigate, and shows only information needed for the user’s role. Panels share one visual theme.
 
 **Why this priority**: Timeline, scope, and gaps are easier to trust and brief when seen spatially; reduces cognitive load during incident review.
 
-**Independent Test**: With investigation results available, a user can view all five v1 panels, maximize one to full focus and restore it, click a panel item to see citations, and confirm the layout does not require horizontal hunting across unrelated widgets.
+**Independent Test**: With investigation results available, a user can view all five v1 panels, click a panel item to see citations, and confirm the layout does not require horizontal hunting across unrelated widgets.
 
 **Acceptance Scenarios**:
 
 1. **Given** an authenticated user with investigation results and an active incident selected, **When** they open the workspace, **Then** they see a time-window control (defaulting to the full evidence collection range, with context-pad policy visible when the focus is narrower), an investigation/incident picker and source legend in the header, plus chat plus these visual panels (and no other primary situation widgets in v1): attack timeline; blast-radius (hosts and accounts); ATT&CK techniques; coverage gaps — all scoped to the active incident and effective query window (focus ± context pad).
-2. **Given** any of those panels, **When** the user maximizes it, **Then** that panel expands to fill the dashboard region while chat and primary chrome (including sign-out) remain visible, and the user can restore the normal multi-panel layout without losing investigation context.
+2. Withdrawn 2026-12-24 with FR-022.
 3. **Given** a timeline step, blast-radius item, technique, or gap, **When** the user selects it, **Then** they can inspect supporting citations (event ID, source type, timestamp) without leaving the investigation flow.
 4. **Given** SOC analyst vs CISO, **When** they use the workspace, **Then** panels show the same underlying facts while default emphasis and density match the role (CISO sees less detail by default; analyst sees more investigative detail).
 5. **Given** a chat question about timeline, blast radius, techniques, or gaps, **When** the answer is returned, **Then** the corresponding panel is highlighted or brought into focus rather than relying on a long chat-only dump of the same content.
@@ -164,7 +164,7 @@ Before a change is released, the team runs an evaluation against a golden expect
 - Invalid credentials show a clear failure without revealing whether the username exists beyond normal practice.
 - Enrichment timeout or empty result does not block viewing the existing cited timeline or dashboard panels.
 - Concurrent sessions for different users must not leak another user’s session content.
-- Maximized panel view fills the dashboard region only (not a full-screen overlay that hides chat); it must remain readable on a standard laptop viewport without overlapping critical controls (sign-out, chat input).
+- The open tab fills the dashboard region only (not a full-screen overlay that hides chat); it must remain readable on a standard laptop viewport without overlapping critical controls (sign-out, chat input).
 - Empty investigation state (before results exist) shows calm empty states, not broken panel layouts.
 - If the selected time window contains no events (or no incidents), show an empty state and do not invent findings; user can widen the window or Refresh.
 - If the focus window is narrow but context pad pulls in edge events, those events MAY support correlation and MUST be labeled as context (outside selected focus), not presented as if the user selected them.
@@ -194,15 +194,15 @@ Before a change is released, the team runs an evaluation against a golden expect
 - **FR-012**: System MUST answer each of the ten standard investigation questions in Appendix A with citations (event ID, source type, timestamp as applicable). Answers MUST be concise, and distinct questions MUST receive distinct answers.
 - **FR-012a**: Acceptance and golden evaluation MUST include test scenarios that run all ten Appendix A questions for each v1 role (`soc_analyst` and `ciso`) and record pass/fail on citation validity and factual consistency across roles.
 - **FR-013**: System MUST adapt answer emphasis by authenticated role without changing underlying findings, citations, or origins.
-- **FR-014**: System MUST expose an inspectable two-phase workflow: investigation build (`ingest_sanitize → parse_normalize → correlate → blast_gaps → enrich_attack → synthesize_dossier → verify_dossier → persist`) and chat Q&A (`hydrate → route → [retrieve if drill-down] → synthesise → verify`), including tool use and a verification pass before user-visible answers.
+- **FR-014**: System MUST expose an inspectable two-phase workflow: investigation build (`ingest_sanitize → parse_normalize → [detect_sigmahq | detect_custom | detect_outliers] → correlate → blast_gaps → enrich_attack → synthesize_dossier → verify_dossier → persist`) and chat Q&A (`hydrate → route → [retrieve if drill-down] → synthesise → verify`), including tool use and a verification pass before user-visible answers.
 - **FR-015**: When coverage gaps are detected during investigation build/refresh, the system MUST automatically request additional evidence from the SIEM/evidence service (v1 MAY use fixture-backed responses), re-correlate if new events are returned, and MUST show the user a clear notice that the agent did extra work to pull missing details and finalize the investigation. Empty enrichment results MUST NOT invent evidence; “cannot confirm” remains allowed.
 - **FR-016**: System MUST record investigation and chat runs in an operator-reviewable trace (inputs, steps, tool calls, outputs) without leaking annotation fields, golden answers, or secrets. Tracing MUST use the configured regional observability endpoint and MUST stay off when no tracing key is configured.
 - **FR-017**: System MUST provide a golden evaluation pack and a single command that scores investigation outputs against it; evaluation data MUST NOT be readable by the live investigation path.
 - **FR-018**: Effectiveness claims (e.g. time saved vs manual investigation) MUST be backed by measured metrics against the documented baseline of 6–8 hours senior-analyst manual correlation before a timeline exists.
 - **FR-019**: The investigation workspace MUST combine a chat panel with a situational dashboard of reusable visual panels that share a single consistent visual theme.
-- **FR-020**: v1 dashboard MUST include exactly these primary panels: Attack Brief (owning attack chronology + situation lead + step-scoped context); blast-radius (hosts and accounts); ATT&CK technique list; coverage gaps — and MUST NOT clutter the primary view with additional situation widgets.
+- **FR-020**: The dashboard MUST include these primary panels: Summary (severity, event counts, next steps); Attack Brief (owning attack chronology + situation lead + step-scoped context); blast-radius (hosts and accounts); ATT&CK technique list; coverage gaps; Logs (every pack event in time order, searchable, and marked as part of the attack, flagged but not linked, or nothing flagged). Added Summary and Logs 2026-12-24.
 - **FR-021**: Dashboard panels MUST render the same verified investigation state used for chat answers (not a separate unverified narrative).
-- **FR-022**: Users MUST be able to maximize any primary panel so it expands into the dashboard region (chat and primary chrome remain visible), then restore the normal multi-panel layout without losing context.
+- **FR-022**: Withdrawn 2026-12-24. The open tab already fills the dashboard region, so maximize/restore was removed.
 - **FR-023**: Layout MUST be clean and easy to navigate: clear hierarchy, minimal competing elements, and only information necessary for the authenticated role by default (progressive disclosure for detail). The investigation selector and source legend MUST remain visible in the workspace header.
 - **FR-024**: Selecting an item or citation in a panel or chat MUST expose resolved event details (without disrupting workspace layout); chat MUST focus the relevant panel — and deep-link a specific chronology phase, ATT&CK technique, or blast host/account when the answer is scoped to one — when the user asks about that topic.
 
@@ -218,7 +218,7 @@ Before a change is released, the team runs an evaluation against a golden expect
 - **User account**: Authenticated identity bound to a role.
 - **Standard question**: One of the agreed investigation questions used for acceptance and evaluation.
 - **Visual panel**: A dashboard view bound to verified investigation data (timeline, blast radius, provenance, ATT&CK, or gaps).
-- **Workspace layout**: The arranged chat + panel presentation, including normal and maximized panel modes.
+- **Workspace layout**: The arranged chat + panel presentation, with one evidence tab open at a time.
 
 ## Success Criteria *(mandatory)*
 
@@ -232,7 +232,7 @@ Before a change is released, the team runs an evaluation against a golden expect
 - **SC-006**: In gap scenarios (including unconfirmed exfiltration), the product states non-confirmation rather than asserting unproven data movement in 100% of evaluated cases.
 - **SC-007**: Distinct scenarios in the evidence window remain separately identifiable in outputs in 100% of golden evaluation cases.
 - **SC-008**: In moderated usability checks with target roles, at least 4 of 5 participants can locate timeline, blast radius, and gaps within 30 seconds of first landing on a populated workspace without coaching.
-- **SC-009**: Users can maximize and restore any primary panel in under 5 seconds per action without losing the active investigation context.
+- **SC-009**: Withdrawn 2026-12-24 with FR-022.
 
 ## Assumptions
 
@@ -247,7 +247,7 @@ Before a change is released, the team runs an evaluation against a golden expect
 - Testing Appendix A is mandatory for release quality (not optional manual spot-checks).
 - Technology choices (web stack, agent runtime, cloud host) are governed by the project constitution and will be detailed in the implementation plan — not in this specification’s success criteria.
 - Visual panels are a fixed v1 set driven by structured investigation results; the product does not invent arbitrary one-off layouts per chat turn.
-- UI component library and theming approach are plan-level decisions; this spec requires consistency, clarity, maximize/restore, and role-appropriate density only.
+- UI component library and theming approach are plan-level decisions; this spec requires consistency, clarity, and role-appropriate density only.
 
 ## Appendix A — Standard investigation questions (mandatory test scenarios)
 

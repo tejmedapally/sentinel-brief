@@ -1,0 +1,862 @@
+# Process rules. File order and rule order are the ranking used when an event
+# matches several rules, so more specific rules come first.
+title: SYSTEM shell from a remote service helper
+id: 5b1e0c10-0001-4a10-9a01-000000000001
+name: service-system-shell
+status: test
+description: A remote-execution service started a process as SYSTEM.
+references:
+  - https://attack.mitre.org/techniques/T1543/003/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    ParentImage|endswith:
+      - '\psexesvc.exe'
+      - '\remcomsvc.exe'
+      - '\paexec.exe'
+    IntegrityLevel: System
+  condition: selection
+level: high
+tags:
+  - attack.privilege-escalation
+  - attack.t1543.003
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Office application started a script host or system binary
+id: 5b1e0c10-0001-4a10-9a01-000000000002
+name: office-shell
+status: test
+references:
+  - https://github.com/SigmaHQ/sigma/blob/master/rules/windows/process_creation/proc_creation_win_office_susp_child_processes.yml
+  - https://www.elastic.co/docs/reference/security/prebuilt-rules/rules/windows/initial_access_suspicious_ms_office_child_process
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_parent:
+    ParentImage|endswith:
+      - '\winword.exe'
+      - '\excel.exe'
+      - '\outlook.exe'
+      - '\powerpnt.exe'
+      - '\mspub.exe'
+      - '\onenote.exe'
+      - '\msaccess.exe'
+      - '\visio.exe'
+      - '\eqnedt32.exe'
+      - '\wordpad.exe'
+      - '\wordview.exe'
+      - '\fltldr.exe'
+  selection_child:
+    Image|endswith:
+      - '\cmd.exe'
+      - '\powershell.exe'
+      - '\pwsh.exe'
+      - '\wscript.exe'
+      - '\cscript.exe'
+      - '\mshta.exe'
+      - '\rundll32.exe'
+      - '\regsvr32.exe'
+      - '\certutil.exe'
+      - '\bitsadmin.exe'
+      - '\wmic.exe'
+      - '\msiexec.exe'
+      - '\msbuild.exe'
+      - '\installutil.exe'
+      - '\schtasks.exe'
+      - '\hh.exe'
+      - '\cmstp.exe'
+      - '\forfiles.exe'
+      - '\curl.exe'
+      - '\bash.exe'
+      - '\regasm.exe'
+      - '\regsvcs.exe'
+      - '\odbcconf.exe'
+      - '\msxsl.exe'
+      - '\control.exe'
+      - '\pcalua.exe'
+  condition: selection_parent and selection_child
+level: high
+tags:
+  - attack.execution
+  - attack.t1204.002
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Office application started cmd.exe
+id: 5b1e0c10-0001-4a10-9a01-000000000003
+name: office-cmd
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1059/003/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_parent:
+    ParentImage|endswith:
+      - '\winword.exe'
+      - '\excel.exe'
+      - '\outlook.exe'
+      - '\powerpnt.exe'
+      - '\mspub.exe'
+      - '\onenote.exe'
+      - '\msaccess.exe'
+      - '\visio.exe'
+      - '\eqnedt32.exe'
+      - '\wordpad.exe'
+      - '\wordview.exe'
+      - '\fltldr.exe'
+  selection_child:
+    Image|endswith: '\cmd.exe'
+  condition: selection_parent and selection_child
+level: high
+tags:
+  - attack.execution
+  - attack.t1059.003
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Office application started PowerShell
+id: 5b1e0c10-0001-4a10-9a01-000000000004
+name: office-powershell
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1059/001/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_parent:
+    ParentImage|endswith:
+      - '\winword.exe'
+      - '\excel.exe'
+      - '\outlook.exe'
+      - '\powerpnt.exe'
+      - '\mspub.exe'
+      - '\onenote.exe'
+      - '\msaccess.exe'
+      - '\visio.exe'
+      - '\eqnedt32.exe'
+      - '\wordpad.exe'
+      - '\wordview.exe'
+      - '\fltldr.exe'
+  selection_child:
+    Image|endswith:
+      - '\powershell.exe'
+      - '\pwsh.exe'
+  condition: selection_parent and selection_child
+level: high
+tags:
+  - attack.execution
+  - attack.t1059.001
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Office application started a living-off-the-land binary
+id: 5b1e0c10-0001-4a10-9a01-000000000005
+name: office-lolbin
+status: test
+references:
+  - https://lolbas-project.github.io/
+  - https://attack.mitre.org/techniques/T1218/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_parent:
+    ParentImage|endswith:
+      - '\winword.exe'
+      - '\excel.exe'
+      - '\outlook.exe'
+      - '\powerpnt.exe'
+      - '\mspub.exe'
+      - '\onenote.exe'
+      - '\msaccess.exe'
+      - '\visio.exe'
+      - '\eqnedt32.exe'
+      - '\wordpad.exe'
+      - '\wordview.exe'
+      - '\fltldr.exe'
+  selection_child:
+    Image|endswith:
+      - '\mshta.exe'
+      - '\rundll32.exe'
+      - '\regsvr32.exe'
+      - '\certutil.exe'
+      - '\bitsadmin.exe'
+      - '\wmic.exe'
+      - '\msbuild.exe'
+      - '\installutil.exe'
+      - '\cmstp.exe'
+      - '\hh.exe'
+      - '\forfiles.exe'
+      - '\mavinject.exe'
+  condition: selection_parent and selection_child
+level: high
+tags:
+  - attack.stealth
+  - attack.t1218
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Encoded command line
+id: 5b1e0c10-0001-4a10-9a01-000000000006
+name: encoded-command
+status: test
+references:
+  - https://github.com/SigmaHQ/sigma/blob/master/rules/windows/process_creation/proc_creation_win_powershell_encode.yml
+  - https://attack.mitre.org/techniques/T1027/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_token:
+    CommandLine|contains:
+      - ' -enc'
+      - ' /enc'
+      - ' -en '
+      - ' -ec '
+      - 'encodedcommand'
+      - 'frombase64'
+  selection_powershell:
+    - Image|endswith:
+        - '\powershell.exe'
+        - '\pwsh.exe'
+    - CommandLine|contains: 'powershell'
+  selection_short_flag:
+    CommandLine|contains:
+      - ' -e '
+      - ' /e '
+      - ' /en '
+      - ' jab'
+      - ' suvyi'
+      - ' sqbfafga'
+      - ' aqblahga'
+      - ' aqv4i'
+  condition: selection_token or (selection_powershell and selection_short_flag)
+level: high
+tags:
+  - attack.stealth
+  - attack.t1027
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Encoded PowerShell
+id: 5b1e0c10-0001-4a10-9a01-000000000007
+name: encoded-powershell
+status: test
+references:
+  - https://github.com/SigmaHQ/sigma/blob/master/rules/windows/process_creation/proc_creation_win_powershell_base64_encoded_cmd.yml
+  - https://attack.mitre.org/techniques/T1059/001/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_token:
+    CommandLine|contains:
+      - ' -enc'
+      - ' /enc'
+      - ' -en '
+      - ' -ec '
+      - 'encodedcommand'
+      - 'frombase64'
+  selection_powershell:
+    - Image|endswith:
+        - '\powershell.exe'
+        - '\pwsh.exe'
+    - CommandLine|contains: 'powershell'
+  selection_short_flag:
+    CommandLine|contains:
+      - ' -e '
+      - ' /e '
+      - ' /en '
+      - ' jab'
+      - ' suvyi'
+      - ' sqbfafga'
+      - ' aqblahga'
+      - ' aqv4i'
+  condition: selection_powershell and (selection_token or selection_short_flag)
+level: high
+tags:
+  - attack.execution
+  - attack.t1059.001
+custom:
+  seed: true
+  evidencing: direct
+---
+title: PowerShell execution
+id: 5b1e0c10-0001-4a10-9a01-000000000008
+name: powershell
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1059/001/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith:
+      - '\powershell.exe'
+      - '\pwsh.exe'
+  condition: selection
+level: medium
+tags:
+  - attack.execution
+  - attack.t1059.001
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Windows command shell or script host
+id: 5b1e0c10-0001-4a10-9a01-000000000009
+name: windows-shell
+status: test
+references:
+  - https://lolbas-project.github.io/
+  - https://attack.mitre.org/techniques/T1059/003/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith:
+      - '\cmd.exe'
+      - '\wscript.exe'
+      - '\cscript.exe'
+  filter_encoded:
+    CommandLine|contains:
+      - ' -enc'
+      - ' /enc'
+      - 'encodedcommand'
+      - 'frombase64'
+  condition: selection and not filter_encoded
+level: low
+tags:
+  - attack.execution
+  - attack.t1059.003
+custom:
+  seed: false
+  evidencing: inferred
+---
+title: Credential dumping tool name
+id: 5b1e0c10-0001-4a10-9a01-000000000010
+name: credential-tool
+status: test
+references:
+  - https://github.com/SigmaHQ/sigma/blob/master/rules/windows/process_creation/proc_creation_win_sysinternals_procdump_lsass.yml
+  - https://attack.mitre.org/techniques/T1003/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  tools_image:
+    Image|contains: &credential_tools
+      - 'mimikatz'
+      - 'procdump'
+      - 'nanodump'
+      - 'lsassy'
+      - 'dumpert'
+      - 'safetykatz'
+      - 'pypykatz'
+  tools_command:
+    CommandLine|contains: *credential_tools
+  condition: 1 of tools_*
+level: high
+tags:
+  - attack.credential-access
+  - attack.t1003
+custom:
+  seed: true
+  evidencing: direct
+---
+title: LSASS dump command
+id: 5b1e0c10-0001-4a10-9a01-000000000011
+name: lsass-dump-command
+status: test
+references:
+  - https://github.com/SigmaHQ/sigma/blob/master/rules/windows/process_creation/proc_creation_win_susp_lsass_dmp_cli_keywords.yml
+  - https://attack.mitre.org/techniques/T1003/001/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_comsvcs:
+    CommandLine|contains:
+      - 'comsvcs'
+      - 'minidump'
+  selection_lsass:
+    CommandLine|contains: 'lsass'
+  selection_tool:
+    - CommandLine|contains: 'procdump'
+    - Image|endswith:
+        - '\mshta.exe'
+        - '\rundll32.exe'
+        - '\regsvr32.exe'
+        - '\certutil.exe'
+        - '\wmic.exe'
+        - '\msbuild.exe'
+        - '\installutil.exe'
+        - '\mavinject.exe'
+  condition: selection_comsvcs or (selection_lsass and selection_tool)
+level: high
+tags:
+  - attack.credential-access
+  - attack.t1003.001
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Archive utility
+id: 5b1e0c10-0001-4a10-9a01-000000000012
+name: archive-utility
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1560/001/
+  - https://www.elastic.co/docs/reference/security/prebuilt-rules/rules/windows/collection_winrar_encryption
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  tool_image:
+    Image|endswith:
+      - '\7z.exe'
+      - '\7za.exe'
+      - '\7zfm.exe'
+      - '\rar.exe'
+      - '\winrar.exe'
+      - '\zip.exe'
+      - '\makecab.exe'
+      - '\tar.exe'
+      - '\diantz.exe'
+      - '\extrac32.exe'
+  tool_command:
+    CommandLine|contains:
+      - '7z.exe'
+      - '7za.exe'
+      - '7zfm.exe'
+      - 'rar.exe'
+      - 'zip.exe'
+      - 'makecab.exe'
+      - 'tar.exe'
+      - 'diantz.exe'
+      - 'extrac32.exe'
+  condition: 1 of tool_*
+level: medium
+tags:
+  - attack.collection
+  - attack.t1560.001
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Domain account listing with net user
+id: 5b1e0c10-0001-4a10-9a01-000000000013
+name: domain-account-discovery
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1087/002/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains|all:
+      - 'net user'
+      - '/domain'
+  condition: selection
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1087.002
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Local account listing with net user
+id: 5b1e0c10-0001-4a10-9a01-000000000014
+name: account-discovery
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1087/001/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains: 'net user'
+  filter_domain:
+    CommandLine|contains: '/domain'
+  condition: selection and not filter_domain
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1087.001
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Domain group listing with net group
+id: 5b1e0c10-0001-4a10-9a01-000000000015
+name: domain-group-discovery
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1069/002/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_group:
+    CommandLine|contains:
+      - 'net group'
+      - 'net localgroup'
+  selection_domain:
+    CommandLine|contains: '/domain'
+  condition: all of selection_*
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1069.002
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Local group listing with net localgroup
+id: 5b1e0c10-0001-4a10-9a01-000000000016
+name: local-group-discovery
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1069/001/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains:
+      - 'net group'
+      - 'net localgroup'
+  filter_domain:
+    CommandLine|contains: '/domain'
+  condition: selection and not filter_domain
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1069.001
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Network share listing
+id: 5b1e0c10-0001-4a10-9a01-000000000017
+name: share-discovery
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1135/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains:
+      - 'net share'
+      - 'net view'
+  condition: selection
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1135
+custom:
+  seed: true
+  evidencing: direct
+---
+title: File and folder listing from a shell
+id: 5b1e0c10-0001-4a10-9a01-000000000018
+name: file-discovery
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1083/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  starts:
+    CommandLine|startswith:
+      - 'dir '
+      - 'ls '
+  inline:
+    CommandLine|contains: ' dir '
+  condition: starts or inline
+level: medium
+tags:
+  - attack.discovery
+  - attack.t1083
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Current user or session query
+id: 5b1e0c10-0001-4a10-9a01-000000000019
+name: owner-discovery
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1033/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith:
+      - '\whoami.exe'
+      - '\quser.exe'
+      - '\qwinsta.exe'
+  condition: selection
+level: low
+tags:
+  - attack.discovery
+  - attack.t1033
+custom:
+  seed: false
+  evidencing: direct
+---
+title: System information query
+id: 5b1e0c10-0001-4a10-9a01-000000000020
+name: system-discovery
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1082/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith:
+      - '\systeminfo.exe'
+      - '\nltest.exe'
+  condition: selection
+level: low
+tags:
+  - attack.discovery
+  - attack.t1082
+custom:
+  seed: false
+  evidencing: direct
+---
+title: Network configuration query
+id: 5b1e0c10-0001-4a10-9a01-000000000021
+name: network-discovery
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1016/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  image:
+    Image|endswith: '\ipconfig.exe'
+  command:
+    CommandLine|startswith: 'ipconfig'
+  condition: image or command
+level: low
+tags:
+  - attack.discovery
+  - attack.t1016
+custom:
+  seed: false
+  evidencing: direct
+---
+title: Download from a command line
+id: 5b1e0c10-0001-4a10-9a01-000000000022
+name: download-cradle
+status: test
+references:
+  - https://lolbas-project.github.io/
+  - https://attack.mitre.org/techniques/T1105/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains:
+      - 'urlcache'
+      - 'bitsadmin'
+      - '/transfer'
+      - 'downloadstring'
+      - 'downloadfile'
+      - 'invoke-webrequest'
+      - 'wget '
+      - 'curl '
+  condition: selection
+level: high
+tags:
+  - attack.command-and-control
+  - attack.t1105
+custom:
+  seed: true
+  evidencing: direct
+---
+title: System binary used to run remote or script content
+id: 5b1e0c10-0001-4a10-9a01-000000000023
+name: lolbin-proxy
+status: test
+references:
+  - https://lolbas-project.github.io/
+  - https://attack.mitre.org/techniques/T1218/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_binary:
+    Image|endswith:
+      - '\mshta.exe'
+      - '\rundll32.exe'
+      - '\regsvr32.exe'
+      - '\certutil.exe'
+      - '\bitsadmin.exe'
+      - '\wmic.exe'
+      - '\msbuild.exe'
+      - '\installutil.exe'
+      - '\cmstp.exe'
+      - '\hh.exe'
+      - '\forfiles.exe'
+      - '\mavinject.exe'
+  selection_content:
+    CommandLine|contains:
+      - 'http://'
+      - 'https://'
+      - 'javascript:'
+      - 'vbscript:'
+      - 'scrobj'
+  condition: all of selection_*
+level: high
+tags:
+  - attack.stealth
+  - attack.t1218
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Scheduled task created
+id: 5b1e0c10-0001-4a10-9a01-000000000024
+name: scheduled-task
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1053/005/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_tool:
+    - Image|endswith: '\schtasks.exe'
+    - CommandLine|contains: 'schtasks'
+  selection_create:
+    CommandLine|contains: '/create'
+  condition: all of selection_*
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1053.005
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Volume shadow copies deleted
+id: 5b1e0c10-0001-4a10-9a01-000000000025
+name: inhibit-recovery
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1490/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains|all:
+      - 'vssadmin'
+      - 'delete'
+      - 'shadow'
+  condition: selection
+level: high
+tags:
+  - attack.impact
+  - attack.t1490
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Windows event log cleared
+id: 5b1e0c10-0001-4a10-9a01-000000000026
+name: clear-logs
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1070/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_wevtutil:
+    CommandLine|contains|all:
+      - 'wevtutil'
+      - ' cl'
+  selection_cmdlet:
+    CommandLine|contains: 'clear-eventlog'
+  condition: 1 of selection_*
+level: high
+tags:
+  - attack.stealth
+  - attack.t1070
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Process started by a PsExec service
+id: 5b1e0c10-0001-4a10-9a01-000000000027
+name: psexec-shell
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1569/002/
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    ParentImage|endswith:
+      - '\psexesvc.exe'
+      - '\psexec.exe'
+  condition: selection
+level: high
+tags:
+  - attack.execution
+  - attack.t1569.002
+custom:
+  seed: true
+  evidencing: direct
+---
+title: LSASS process access
+id: 5b1e0c10-0001-4a10-9a01-000000000028
+name: lsass-access
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1003/001/
+logsource:
+  category: process_access
+  product: windows
+detection:
+  selection:
+    TargetImage|contains: 'lsass'
+  condition: selection
+level: high
+tags:
+  - attack.credential-access
+  - attack.t1003.001
+custom:
+  seed: true
+  evidencing: direct

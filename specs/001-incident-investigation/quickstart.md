@@ -41,9 +41,9 @@ Chat Q&A always runs through Amazon Bedrock (`us.anthropic.claude-sonnet-4-6`) w
 2. Investigations appear in the dropdown. Brief shows the pack start and end times as a label.
 3. The build processes every event in the selected incident pack. Start/end times are display-only.
 
-### V3 — Five evidence tabs, maximize, and citation overlay
+### V3 — Five evidence tabs and citation overlay
 1. Confirm the five stage tabs: **Brief** (Attack Brief owning Chronology + situation lead + step-scoped Blast/ATT&CK/Gaps), **Blast**, **Provenance**, **ATT&CK**, and **Gaps**. The investigation selector and **source legend** sit in the header.
-2. Maximize any tab → expands across the stage while chat and chrome remain visible. Restore without losing context.
+2. Switch tabs → the open tab fills the stage while chat and chrome remain visible.
 3. Select a phase in **Brief**, a host/account in **Blast**, or a technique in **ATT&CK** → inline chronological SIEM events resolve via `POST /investigations/citations/resolve`.
 4. Click a citation chip (in chat or a panel) → opens the compact floating **Event / Alert Detail** overlay without shifting page layout; dismiss with Close or clicking outside.
 
@@ -88,7 +88,7 @@ Record wall time from `observability/metrics.py`: open → first cited timeline;
 | Origins + picker | FR-009–011b |
 | Coverage gaps remain explicit | FR-007/008; FR-015 auto-enrichment is specified and currently unwired |
 | Appendix A harness | FR-012/012a, SC-003 |
-| Five tabs, maximize, overlay & deep-links | FR-019–024, SC-009 |
+| Five tabs, overlay & deep-links | FR-019–021, FR-023–024 |
 | LangSmith health | `GET /health` returns `langsmith: enabled` when the key and regional endpoint are configured |
 
 ## References

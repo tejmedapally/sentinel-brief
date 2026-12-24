@@ -1,6 +1,6 @@
 ﻿# Sentinel Brief — Backend
 
-Python 3.12+ FastAPI API (`sentinel_brief`) with dual LangGraph workflows (`investigation_graph` for sanitize → parse → NetworkX correlate → blast/gaps → Sigma/STIX ATT&CK → dossier synthesis → verify → persist, and `graph` for hydrate → route → optional evidence retrieval → grounded chat + fail-closed citation verification) and in-process MCP evidence tools. Live evidence is `data/siem_logs.json`.
+Python 3.12+ FastAPI API (`sentinel_brief`) with dual LangGraph workflows (`investigation_graph` for sanitize → parse → [SigmaHQ | custom Sigma | PyOD outliers] → NetworkX correlate → blast/gaps → ATT&CK → dossier synthesis → verify → persist, and `graph` for hydrate → route → optional evidence retrieval → grounded chat + fail-closed citation verification) and in-process MCP evidence tools. Live evidence is `data/siem_logs.json`.
 
 ## Seeded users (v1)
 
@@ -33,7 +33,7 @@ Key environment variables:
 
 - `GET /health`
 - `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`
-- `GET /investigations`, `POST /investigations/build`, `GET /investigations/state` (returns the cached pack investigation, building only if missing or stale), `POST /investigations/citations/resolve`
+- `GET /investigations`, `POST /investigations/build`, `GET /investigations/state` (returns the cached pack investigation, building only if missing or stale), `GET /investigations/events`, `GET /investigations/events/{event_id}`, `POST /investigations/citations/resolve`
 - `POST /chat` (returns verified citations, `panel_focus`, optional `focus_target`, and `workflow_trace`)
 
 Full contract: `specs/001-incident-investigation/contracts/api-openapi.yaml`.

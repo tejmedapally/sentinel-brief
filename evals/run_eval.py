@@ -348,6 +348,9 @@ def main(argv: list[str] | None = None) -> int:
     expected_inv = [
         "ingest_sanitize",
         "parse_normalize",
+        "detect_custom",
+        "detect_outliers",
+        "detect_sigmahq",
         "correlate",
         "blast_gaps",
         "enrich_attack",
@@ -391,6 +394,15 @@ def main(argv: list[str] | None = None) -> int:
         root=root,
         state=state,
         pack_event_ids=pack_event_ids,
+        report=report,
+    )
+
+    from checks.detection import run_detection_checks
+
+    run_detection_checks(
+        spec=_load_json(root / "evals" / "golden" / "incidents" / "main.json"),
+        state=state,
+        pack=pack,
         report=report,
     )
 

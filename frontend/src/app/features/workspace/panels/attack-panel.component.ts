@@ -4,7 +4,6 @@ import {
   effect,
   inject,
   input,
-  output,
   signal,
 } from '@angular/core';
 
@@ -42,11 +41,8 @@ interface TechniqueEntry {
   template: `
     <app-panel-shell
       title="MITRE ATT&CK Enterprise"
-      panelId="attack"
-      [maximized]="maximized()"
       [compact]="compact()"
       [scrollBody]="false"
-      (maximizeToggle)="maximizeToggle.emit()"
     >
       @if (status() === 'building') {
         <app-empty-state
@@ -305,9 +301,7 @@ export class AttackPanelComponent {
 
   readonly status = input<InvestigationStatus>('idle');
   readonly findings = input<FindingDto[]>([]);
-  readonly maximized = input(false);
   readonly compact = input(false);
-  readonly maximizeToggle = output<void>();
 
   readonly selectedId = signal<string | null>(null);
   private readonly lastEntityEpoch = signal(0);

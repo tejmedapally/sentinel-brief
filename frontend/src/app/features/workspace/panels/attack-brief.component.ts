@@ -6,7 +6,6 @@ import {
   effect,
   inject,
   input,
-  output,
   signal,
   viewChild,
 } from '@angular/core';
@@ -16,6 +15,7 @@ import type {
   BlastRadiusItemDto,
   Citation,
   CoverageGapDto,
+  ExfiltrationDto,
   FindingDto,
   TimelineEntryDto,
 } from '../../../shared/api';
@@ -59,10 +59,7 @@ export type { BriefSectionId };
   template: `
     <app-panel-shell
       title="Attack brief"
-      panelId="brief"
-      [maximized]="maximized()"
       [compact]="compact()"
-      (maximizeToggle)="maximizeToggle.emit()"
     >
       @switch (status()) {
         @case ('building') {
@@ -103,8 +100,23 @@ export type { BriefSectionId };
                 @if (windowLabel(); as win) {
                   <p class="brief__window">{{ win }}</p>
                 }
-                @if (situationLead(); as lead) {
+                @if (summary(); as lead) {
                   <p class="brief__lead">{{ lead }}</p>
+                }
+                @if (exfiltration(); as exfil) {
+                  <p class="brief__exfil" [attr.data-status]="exfil.status">
+                    <strong>{{ exfiltrationLabel(exfil.status) }}</strong>
+                    {{ exfil.reason }}
+                    @for (cite of exfil.citations; track cite.ref_id) {
+                      <button
+                        type="button"
+                        class="brief__exfil-cite"
+                        (click)="openCite(cite, 'Exfiltration evidence')"
+                      >
+                        {{ cite.ref_id }}
+                      </button>
+                    }
+                  </p>
                 }
               </header>
 
@@ -405,10 +417,38 @@ export type { BriefSectionId };
 
     .brief__lead {
       margin: 0.55rem 0 0;
-      max-width: 52rem;
       font-size: 0.86rem;
       line-height: 1.45;
       color: color-mix(in srgb, var(--sb-color-text) 88%, transparent);
+    }
+
+    .brief__exfil {
+      margin: 0.55rem 0 0;
+      font-size: 0.82rem;
+      line-height: 1.45;
+    }
+
+    .brief__exfil strong {
+      margin-right: 0.3rem;
+      color: #e0b04a;
+    }
+
+    .brief__exfil[data-status='confirmed'] strong {
+      color: #e07070;
+    }
+
+    .brief__exfil[data-status='not_observed'] strong {
+      color: inherit;
+    }
+
+    .brief__exfil-cite {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--sb-color-accent);
+      font: inherit;
+      text-decoration: underline;
+      cursor: pointer;
     }
 
     .brief__drive {
@@ -739,14 +779,14 @@ export class AttackBriefComponent {
   readonly findings = input<FindingDto[]>([]);
   readonly blast = input<BlastRadiusItemDto[]>([]);
   readonly gaps = input<CoverageGapDto[]>([]);
+  readonly exfiltration = input<ExfiltrationDto | null>(null);
   readonly incidentTitle = input('Active incident');
+  readonly summary = input<string | null>(null);
   readonly windowLabel = input<string | null>(null);
   readonly highlightSection = input<BriefSectionId | null>(null);
   /** Bumps when chat re-focuses the same section so scroll re-runs. */
   readonly highlightToken = input(0);
-  readonly maximized = input(false);
   readonly compact = input(false);
-  readonly maximizeToggle = output<void>();
   readonly dateShortFmt = SB_DATE_SHORT;
   readonly dateTimeFmt = SB_DATE_TIME;
 
@@ -787,59 +827,6 @@ export class AttackBriefComponent {
   readonly selectedGaps = computed(() => {
     const entry = this.selectedEntry();
     return entry ? gapsForTimelineEntry(entry, this.gaps()) : [];
-  });
-
-  /**
-   * Board-ready root-cause glance: earliest evidenced phase + vector uncertainty.
-   * Deterministic from timeline/gaps — no LLM.
-   */
-  readonly situationLead = computed(() => {
-    const items = this.entries();
-    if (!items.length) {
-      return null;
-    }
-    const earliest = [...items].sort((a, b) => {
-      const ta = this.entryTime(a) ?? '';
-      const tb = this.entryTime(b) ?? '';
-      if (ta && tb && ta !== tb) {
-        return ta.localeCompare(tb);
-      }
-      return a.order - b.order;
-    })[0];
-    if (!earliest) {
-      return null;
-    }
-
-    const phase = phaseTitle(earliest.phase).toLowerCase();
-    const narrative = readableBriefNarrative(
-      earliest.executive_summary?.trim() || earliest.summary.trim() || '',
-    );
-    const lineage = narrative
-      .match(/Notable process lineage:\s*(.+)$/i)?.[1]
-      ?.replace(/\.$/, '')
-      .trim();
-    const scope = narrative.match(/involving (.+?) \(/i)?.[1]?.trim();
-    const gaps = this.gaps();
-    const accessGap = gaps.find((g) => g.gap_id === 'GAP-INITIAL-ACCESS');
-    const parts: string[] = [];
-    if (scope) {
-      parts.push(`The first cited activity is ${phase} involving ${scope}.`);
-    } else if (narrative) {
-      parts.push(
-        narrative.replace(/\s*Notable process lineage:\s*.+$/i, '').trim(),
-      );
-    } else {
-      parts.push(`The first cited activity is ${phase}.`);
-    }
-    if (lineage) {
-      parts.push(`Process lineage: ${lineage}.`);
-    }
-    if (accessGap) {
-      parts.push(
-        'Initial access is unconfirmed — the delivery vector is not present in the cited logs.',
-      );
-    }
-    return parts.join(' ');
   });
 
   constructor() {
@@ -920,6 +907,17 @@ export class AttackBriefComponent {
     const el = root?.querySelector(`#brief-event-${refId}`);
     if (el instanceof HTMLElement) {
       el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+
+  exfiltrationLabel(status: ExfiltrationDto['status']): string {
+    switch (status) {
+      case 'confirmed':
+        return 'Exfiltration confirmed.';
+      case 'logged_uncorroborated':
+        return 'Exfiltration logged, not confirmed.';
+      case 'not_observed':
+        return 'No exfiltration observed.';
     }
   }
 

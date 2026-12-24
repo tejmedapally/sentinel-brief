@@ -230,10 +230,6 @@
   overflow: hidden;
 }
 
-.workspace--stage-max .workspace__body {
-  grid-template-columns: minmax(14rem, 28%) minmax(0, 1fr);
-}
-
 .workspace__chat,
 .workspace__stage {
   min-height: 0;
@@ -261,6 +257,47 @@
   gap: 0.35rem;
 }
 
+.workspace__lookup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.workspace__lookup-label {
+  font-size: 0.75rem;
+  color: color-mix(in srgb, var(--sb-color-text) 70%, transparent);
+}
+
+.workspace__lookup-input,
+.workspace__lookup-button {
+  padding: 0.35rem 0.55rem;
+  border-radius: var(--sb-radius);
+  border: 1px solid color-mix(in srgb, var(--sb-color-text) 25%, transparent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+.workspace__lookup-input {
+  width: 7rem;
+}
+
+.workspace__lookup-button {
+  cursor: pointer;
+}
+
+.workspace__lookup-input:focus-visible,
+.workspace__lookup-button:hover {
+  border-color: var(--sb-color-accent);
+}
+
+.workspace__lookup-error {
+  font-size: 0.72rem;
+  color: color-mix(in srgb, #e07070 85%, white);
+}
+
 .workspace__source-legend {
   flex: 0 1 auto;
   min-width: 0;
@@ -286,14 +323,17 @@
   color: var(--sb-color-text);
 }
 
-.workspace__tab--active {
+.workspace__tab--active,
+.workspace__tab--active:hover {
   border-color: var(--sb-color-accent);
-  color: var(--sb-color-accent);
-  background: color-mix(in srgb, var(--sb-color-accent) 10%, transparent);
+  background: var(--sb-color-accent);
+  color: #08152b;
+  font-weight: 700;
 }
 
-.workspace__tab:first-child {
-  font-weight: 650;
+.workspace__tab:focus-visible {
+  outline: 2px solid var(--sb-color-text);
+  outline-offset: 2px;
 }
 
 .workspace__panel-host {

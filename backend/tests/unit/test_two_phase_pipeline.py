@@ -4,20 +4,18 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from langchain_core.messages import AIMessage
 
 from sentinel_brief.agents import graph as chat_graph
 from sentinel_brief.agents import investigation_llm
-from sentinel_brief.attack.map_findings import map_techniques_onto_findings
-from sentinel_brief.attack.sigma_engine import match_sigma_rules
-from sentinel_brief.attack.stix_lookup import lookup_stix_technique
+from sentinel_brief.attack.catalogue import get_attack_catalogue
 from sentinel_brief.config import get_settings
 from sentinel_brief.correlate.build import build_investigation
 from sentinel_brief.correlate.chain import correlate_chain
 from sentinel_brief.correlate.dossier_store import load_persisted_dossier
 from sentinel_brief.correlate.graph import build_entity_graph, graph_slice
-from sentinel_brief.correlate.origins import build_findings_for_incident
-from sentinel_brief.correlate.timeline import build_timeline
+from sentinel_brief.mcp_evidence.tools import lookup_attack_technique
 from sentinel_brief.models import UserRole
 from sentinel_brief.packs import load_pack_by_name
 
@@ -37,14 +35,15 @@ def test_networkx_chain_keeps_live_pack_scope() -> None:
     assert sliced["nodes"]
 
 
-def test_sigma_and_stix_lookup_are_local() -> None:
-    pack = load_pack_by_name()
-    event = next(item for item in pack.events if item.event_id == "EVT-0222")
-    assert any(hit.technique_id == "T1059.001" for hit in match_sigma_rules(event))
-    looked = lookup_stix_technique("T1059.001")
-    assert looked is not None
-    assert looked["name"]
-    assert lookup_stix_technique("T9999.999") is None
+def test_attack_index_is_slim_and_shared_with_chat() -> None:
+    catalogue = get_attack_catalogue()
+    assert (catalogue.root / "attack_index.json").stat().st_size < 1_000_000
+    looked = lookup_attack_technique(technique_id="t1059.001")["technique"]
+    assert looked["name"] == "PowerShell"
+    assert looked["description"]
+    assert "Citation:" not in looked["description"]
+    with pytest.raises(LookupError):
+        lookup_attack_technique(technique_id="T9999.999")
 
 
 def test_persist_writes_dossier_and_canonical_index() -> None:
@@ -59,44 +58,39 @@ def test_persist_writes_dossier_and_canonical_index() -> None:
     assert "persist" in nodes
 
 
-def test_llm_attack_proposals_stay_inside_cited_candidates(monkeypatch) -> None:
-    pack = load_pack_by_name()
-    chain = correlate_chain(pack.events, metadata=pack.metadata)
-    timeline = build_timeline(
-        incident_id="main",
-        events=chain.events,
-        metadata=pack.metadata,
-    )
-    findings = map_techniques_onto_findings(
-        build_findings_for_incident(incident_id="main", timeline=timeline),
-        pack.events,
-        metadata=pack.metadata,
-    )
-    finding = next(item for item in findings if item.attack_techniques)
-    existing = {tech.technique_id for tech in finding.attack_techniques}
-
+def test_llm_can_only_change_summary_text(monkeypatch) -> None:
+    state = build_investigation(user_id="unit-llm-prose-only")
+    incident = state.incidents[0]
+    finding = incident.findings[0]
     monkeypatch.setattr(investigation_llm, "investigation_llm_enabled", lambda: True)
     monkeypatch.setattr(
         investigation_llm,
         "_invoke_json",
         lambda *_args, **_kwargs: {
-            "proposals": [
+            "incident_summary": "New summary; the upload is not confirmed.",
+            "exfiltration": {"status": "confirmed"},
+            "findings": [
                 {
                     "finding_id": finding.finding_id,
-                    "technique_ids": ["T1123", "T1059"],
-                }
-            ]
+                    "title": "Invented title",
+                    "summary": "New text.",
+                    "attack_techniques": [{"technique_id": "T1123"}],
+                },
+                {"finding_id": "F-INVENTED", "summary": "Invented finding"},
+            ],
         },
     )
-    updated = investigation_llm.propose_attack_techniques(
-        findings,
-        pack.events,
-        pack.metadata,
+    timeline, findings, summary = investigation_llm.synthesize_dossier_narratives(
+        timeline=incident.timeline,
+        findings=incident.findings,
+        incident_summary=incident.summary,
+        gaps=incident.gaps,
+        exfiltration=incident.exfiltration,
     )
-    mapped = next(item for item in updated if item.finding_id == finding.finding_id)
-    ids = {tech.technique_id for tech in mapped.attack_techniques}
-    assert "T1123" not in ids
-    assert existing <= ids
+    assert summary == "New summary; the upload is not confirmed."
+    assert timeline == incident.timeline
+    assert findings[0] == finding.model_copy(update={"summary": "New text."})
+    assert findings[1:] == incident.findings[1:]
 
 
 def test_high_level_query_skips_evidence_tools(monkeypatch) -> None:

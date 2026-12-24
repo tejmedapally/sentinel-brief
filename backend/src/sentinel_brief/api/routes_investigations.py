@@ -15,8 +15,13 @@ from sentinel_brief.correlate.build import (
     load_or_build_api_dict,
 )
 from sentinel_brief.correlate.citations import resolve_citation, resolved_to_dict
+from sentinel_brief.correlate.event_lookup import describe_event, list_events
 from sentinel_brief.models import Citation, CitationRefType, SourceType
-from sentinel_brief.packs import list_investigation_packs, use_pack
+from sentinel_brief.packs import (
+    list_investigation_packs,
+    load_pack_by_name,
+    use_pack,
+)
 
 router = APIRouter(prefix="/investigations", tags=["investigations"])
 
@@ -82,6 +87,42 @@ def investigations_state(
             return load_or_build_api_dict(user_id=user.user_id, pack_name=selected)
     except ValueError as exc:
         raise _pack_error(exc) from exc
+
+
+@router.get("/events", summary="List every event in the evidence pack")
+def investigations_events(
+    user: CurrentUser,
+    pack_name: str | None = None,
+) -> dict[str, Any]:
+    try:
+        with use_pack(pack_name) as selected:
+            pack = load_pack_by_name(selected)
+            investigation = load_or_build_api_dict(user_id=user.user_id, pack_name=selected)
+    except ValueError as exc:
+        raise _pack_error(exc) from exc
+    return list_events(list(pack.events), investigation)
+
+
+@router.get("/events/{event_id}", summary="Look up any event in the evidence pack")
+def investigations_event(
+    user: CurrentUser,
+    event_id: str,
+    pack_name: str | None = None,
+) -> dict[str, Any]:
+    wanted = event_id.strip().upper()
+    try:
+        with use_pack(pack_name) as selected:
+            pack = load_pack_by_name(selected)
+            event = next((e for e in pack.events if e.event_id.upper() == wanted), None)
+            if event is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"{wanted} is not in this evidence pack",
+                )
+            investigation = load_or_build_api_dict(user_id=user.user_id, pack_name=selected)
+    except ValueError as exc:
+        raise _pack_error(exc) from exc
+    return describe_event(event, investigation)
 
 
 @router.post(

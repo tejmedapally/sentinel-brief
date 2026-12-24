@@ -14,7 +14,7 @@ In-process MCP server packaged with the API. Swappable later to a remote SIEM-ba
 
 ### `lookup_attack_technique`
 **Args:** `technique_id: string` (e.g. `T1059.001`)  
-**Returns:** `{ technique: { technique_id, name, tactics, catalogue_version } }` or not-found error (reads bundled local STIX catalogue only)
+**Returns:** `{ technique: { technique_id, name, tactics, description, url, catalogue_version } }` or not-found error (reads the local ATT&CK index only)
 
 ### `get_graph_slice`
 **Args:** `event_id?: string`, `host?: string`, `username?: string`, `hops?: number`  

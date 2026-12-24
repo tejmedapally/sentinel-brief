@@ -1,4 +1,4 @@
-import { Component, input, output } from '@angular/core';
+import { Component, input } from '@angular/core';
 
 import type { CoverageGapDto } from '../../../shared/api';
 import { PanelShellComponent } from '../../../shared/ui';
@@ -11,10 +11,7 @@ import { EmptyStateComponent } from '../empty-state.component';
   template: `
     <app-panel-shell
       title="Coverage gaps"
-      panelId="gaps"
-      [maximized]="maximized()"
       [compact]="compact()"
-      (maximizeToggle)="maximizeToggle.emit()"
     >
       @if (status() === 'building') {
         <app-empty-state
@@ -97,7 +94,5 @@ import { EmptyStateComponent } from '../empty-state.component';
 export class GapsPanelComponent {
   readonly status = input<InvestigationStatus>('idle');
   readonly gaps = input<CoverageGapDto[]>([]);
-  readonly maximized = input(false);
   readonly compact = input(false);
-  readonly maximizeToggle = output<void>();
 }

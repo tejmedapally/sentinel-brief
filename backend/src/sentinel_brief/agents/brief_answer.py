@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import PureWindowsPath
 
@@ -15,6 +16,7 @@ from sentinel_brief.models import (
     BlastKind,
     Citation,
     EvidenceEvent,
+    ExfiltrationStatus,
     Incident,
     InvestigationState,
     TimelineEntry,
@@ -531,6 +533,14 @@ def _host_of(event: EvidenceEvent) -> str:
     return hosts[0] if hosts else ""
 
 
+def reads_password_memory(event: EvidenceEvent) -> bool:
+    """lsass.exe holds logon credentials, so reading its memory exposes them."""
+    return (
+        event.event_name == "process_access"
+        and "lsass" in field_text(event, "target_process").lower()
+    )
+
+
 def _basename(path: str) -> str:
     return PureWindowsPath(path.replace("/", "\\")).name if path else ""
 
@@ -947,11 +957,14 @@ def _exfiltration_answer(incident: Incident, events: EventIndex) -> tuple[str, l
         )
         return message, _timeline_citations(incident)
     egress_gap = _gap(incident, "GAP-EXFIL-EGRESS") is not None
+    status = incident.exfiltration.status if incident.exfiltration else None
     lead = (
-        "Yes, the logs show data staged and uploaded off-network, but external egress is "
+        f"Yes, exfiltration is confirmed by two sources. {incident.exfiltration.reason}"
+        if status == ExfiltrationStatus.CONFIRMED
+        else "Yes, the logs show data staged and uploaded off-network, but external egress is "
         "unconfirmed because no network flow matches the upload (GAP-EXFIL-EGRESS)."
         if exfil and egress_gap
-        else "Yes, collection and upload are evidenced in the cited logs."
+        else "Outbound activity is logged by one source only, so exfiltration is unconfirmed."
         if exfil
         else "Collection is evidenced, but no exfiltration event is cited."
     )
@@ -978,60 +991,73 @@ def _exfiltration_answer(incident: Incident, events: EventIndex) -> tuple[str, l
     return "\n".join(lines), _cites_for(incident, used)
 
 
-def _containment_answer(
-    incident: Incident, role: UserRole, events: EventIndex
-) -> tuple[str, list[Citation]]:
+@dataclass(frozen=True)
+class ActionStep:
+    """One recommended action and the events that justify it."""
+
+    title: str
+    detail: str
+    event_ids: list[str]
+
+
+def containment_steps(incident: Incident, events: EventIndex) -> list[ActionStep]:
+    """Ordered containment steps. The Summary page and chat both use this list."""
     chain = _cited_events(incident, events)
-    hosts = _hosts_in_evidence_order(incident) or _hosts(incident)
+    hosts = _hosts_in_evidence_order(incident)
     accounts = _accounts(incident)
-    used: list[str] = []
-    steps: list[str] = []
+    steps: list[ActionStep] = []
+
+    def first_cites(kind: BlastKind) -> list[str]:
+        seen = [_first_seen(item.citations) for item in incident.blast_radius if item.kind == kind]
+        return [cite.ref_id for cite in sorted(filter(None, seen), key=lambda c: c.timestamp)]
 
     if accounts:
-        account_cites = [
-            cite.ref_id
-            for item in incident.blast_radius
-            if item.kind == BlastKind.ACCOUNT
-            for cite in item.citations[:1]
-        ]
-        used.extend(account_cites)
         steps.append(
-            f"Disable {_join_names(accounts)}, revoke active sessions and tokens, and reset "
-            f"the password ({', '.join(account_cites)})."
+            ActionStep(
+                f"Disable {_join_names(accounts)}",
+                f"Disable {_join_names(accounts)}, revoke active sessions and tokens, and reset "
+                "the password",
+                first_cites(BlastKind.ACCOUNT),
+            )
         )
-    dump = next(
-        (
-            e
-            for e in chain
-            if e.event_name == "process_access"
-            and "lsass" in field_text(e, "target_process").lower()
-        ),
-        None,
-    )
+    dump = next((e for e in chain if reads_password_memory(e)), None)
     if dump is not None:
         steps.append(
-            f"Reset credentials for every account that has logged on to {_host_of(dump)}: "
-            f"lsass.exe memory was accessed there at {_clock(dump.timestamp)} ({dump.event_id})."
+            ActionStep(
+                f"Reset passwords exposed on {_host_of(dump)}",
+                f"Reset credentials for every account that has logged on to {_host_of(dump)}: "
+                "lsass.exe memory, which holds logon credentials, was read there",
+                [dump.event_id],
+            )
         )
-        used.append(dump.event_id)
     if hosts:
         steps.append(
-            f"Isolate {_join_names(hosts)} with EDR network containment, keeping them powered "
-            "on for memory capture."
+            ActionStep(
+                f"Isolate {_join_names(hosts)}",
+                f"Isolate {_join_names(hosts)} with EDR network containment, keeping them "
+                "powered on for memory capture",
+                first_cites(BlastKind.HOST),
+            )
         )
     ips, buckets = _external_destinations(chain)
     for ip, ids in ips.items():
         steps.append(
-            f"Block {ip} at the firewall and proxy; it was contacted {len(ids)} "
-            f"time{'s' if len(ids) != 1 else ''} ({', '.join(ids)})."
+            ActionStep(
+                f"Block {ip}",
+                f"Block {ip} at the firewall and proxy; it was contacted {len(ids)} "
+                f"time{'s' if len(ids) != 1 else ''}",
+                ids,
+            )
         )
-        used.extend(ids)
     for bucket, ids in buckets.items():
         steps.append(
-            f"Block bucket {bucket} at the cloud proxy and ask the provider to preserve its "
-            f"access logs ({', '.join(ids)})."
+            ActionStep(
+                f"Block storage bucket {bucket}",
+                f"Block bucket {bucket} at the cloud proxy and ask the provider to preserve its "
+                "access logs",
+                ids,
+            )
         )
-        used.extend(ids)
     removed = [e for e in chain if e.event_name in {"file_delete", "service_delete"}]
     if removed:
         what = ", ".join(
@@ -1039,26 +1065,42 @@ def _containment_answer(
             for e in removed
         )
         steps.append(
-            f"Preserve disk and memory images before any reimaging; the attacker already "
-            f"removed {what} ({', '.join(e.event_id for e in removed)})."
+            ActionStep(
+                "Preserve the evidence",
+                "Preserve disk and memory images before any reimaging; the attacker already "
+                f"removed {what}",
+                [e.event_id for e in removed],
+            )
         )
-        used.extend(e.event_id for e in removed)
     services = [e for e in chain if e.event_name == "service_create"]
     if services:
         names = sorted({field_text(e, "service_name") for e in services})
         steps.append(
-            f"Hunt across the estate for other {', '.join(names)} service creations and "
-            f"Office-spawned encoded PowerShell ({services[0].event_id})."
+            ActionStep(
+                "Look for the same attack elsewhere",
+                f"Hunt across the estate for other {', '.join(names)} service creations and "
+                "Office-spawned encoded PowerShell",
+                [services[0].event_id],
+            )
         )
-        used.append(services[0].event_id)
+    return steps
 
+
+def _containment_answer(
+    incident: Incident, role: UserRole, events: EventIndex
+) -> tuple[str, list[Citation]]:
+    steps = containment_steps(incident, events)
     lead = (
         "Priorities for the next 2 hours, in order, each tied to cited evidence:"
         if role == UserRole.SOC_ANALYST
         else "Containment for the next 2 hours, in priority order:"
     )
-    numbered = [f"{idx}. {step}" for idx, step in enumerate(steps, start=1)]
-    return "\n".join([lead, *numbered]), _cites_for(incident, used)
+    numbered = [
+        f"{idx}. {step.detail} ({', '.join(step.event_ids)})."
+        for idx, step in enumerate(steps, start=1)
+    ]
+    used = [event_id for step in steps for event_id in step.event_ids]
+    return "\n".join([lead, *numbered]), _cites_for(incident, used, limit=len(used))
 
 
 def _initial_access_answer(

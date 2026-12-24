@@ -1,0 +1,152 @@
+# EventID is left empty when event_name and result contradict each other, so
+# those events match none of these rules. GAP-SCHEMA-LOGON reports them.
+title: Failed logon
+id: 5b1e0c10-0004-4a10-9a01-000000000001
+name: failed-logon
+status: test
+description: Context only. Base rule for the brute-force and password-spray rules.
+references:
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4625
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4625
+  condition: selection
+level: low
+tags:
+  - attack.credential-access
+  - attack.t1110
+custom:
+  seed: false
+  evidencing: inferred
+---
+title: Repeated failed logons for one account
+id: 5b1e0c10-0004-4a10-9a01-000000000002
+name: auth-bruteforce
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1110/001/
+correlation:
+  type: event_count
+  rules:
+    - failed-logon
+  group-by:
+    - TargetUserName
+  timespan: 1h
+  condition:
+    gte: 5
+level: high
+tags:
+  - attack.credential-access
+  - attack.t1110.001
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Failed logons for many accounts from one source
+id: 5b1e0c10-0004-4a10-9a01-000000000003
+name: auth-password-spray
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1110/003/
+correlation:
+  type: value_count
+  rules:
+    - failed-logon
+  group-by:
+    - SourceKey
+  timespan: 1h
+  condition:
+    field: TargetUserName
+    gte: 5
+level: high
+tags:
+  - attack.credential-access
+  - attack.t1110.003
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Remote logon with a valid account
+id: 5b1e0c10-0004-4a10-9a01-000000000004
+name: remote-valid-account
+status: test
+description: Context only. Remote logons are routine until other evidence links them.
+references:
+  - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4624
+  - https://attack.mitre.org/techniques/T1078/
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4624
+    LogonType:
+      - 3
+      - 8
+      - 9
+      - 10
+  condition: selection
+level: low
+tags:
+  - attack.lateral-movement
+  - attack.t1078
+custom:
+  seed: false
+  evidencing: direct
+---
+title: Remote service logon
+id: 5b1e0c10-0004-4a10-9a01-000000000005
+name: remote-service-logon
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1021/
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4624
+    LogonType:
+      - 3
+      - 8
+      - 9
+      - 10
+  condition: selection
+level: low
+tags:
+  - attack.lateral-movement
+  - attack.t1021
+custom:
+  seed: false
+  evidencing: inferred
+---
+title: Local logon with a valid account
+id: 5b1e0c10-0004-4a10-9a01-000000000006
+name: interactive-valid-account
+status: test
+description: Context only.
+references:
+  - https://attack.mitre.org/techniques/T1078/
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4624
+  filter_remote:
+    LogonType:
+      - 3
+      - 8
+      - 9
+      - 10
+  condition: selection and not filter_remote
+level: low
+tags:
+  - attack.initial-access
+  - attack.t1078
+custom:
+  seed: false
+  evidencing: inferred

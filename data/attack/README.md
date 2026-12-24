@@ -1,13 +1,12 @@
-﻿# ATT&CK catalogue (bundled)
+# ATT&CK data (bundled)
 
-- `techniques.json` — curated technique id/name/tactics used by deterministic mapping
-- `version.json` — catalogue version stamped onto `InvestigationState`
-- `data_components.json` — ATT&CK data-component coverage used for gap checks, not technique tagging
+- `attack_index.json`: every active Enterprise technique with its ID, name, tactics, a short description and its MITRE link. Both phases read this one file (about 0.35 MB).
+- `data_components.json`: ATT&CK data-component coverage, used for gap checks and not for tagging techniques.
 
-Refresh offline (no live-path MITRE fetch):
+The index is built from MITRE's full bundle (about 50 MB), which stays out of git. The app never reads the full bundle, so it can be deleted after a refresh. The index records the bundle's SHA-256 and latest modified date, because this bundle carries no release number.
+
+To refresh, from `backend/`:
 
 ```bash
-python backend/scripts/refresh_attack.py
-# or from a downloaded Enterprise STIX bundle:
-python backend/scripts/refresh_attack.py --from-stix path/to/enterprise-attack.json
+uv run python scripts/refresh_attack.py --from-stix path/to/enterprise-attack.json
 ```

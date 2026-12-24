@@ -32,8 +32,14 @@ export interface EntityFocusTarget {
 
 export type InvestigationStatus = 'idle' | 'building' | 'ready' | 'empty' | 'error';
 export type DashboardPanelId = Exclude<PanelFocus, null>;
-/** Stage tabs: Brief owns chronology; Timeline tab removed as redundant. */
-export type EvidenceStageTab = 'brief' | 'blast_radius' | 'attack' | 'gaps';
+/** Stage tabs: Summary is the landing view; Brief owns chronology. */
+export type EvidenceStageTab =
+  | 'summary'
+  | 'brief'
+  | 'blast_radius'
+  | 'attack'
+  | 'gaps'
+  | 'logs';
 
 export type BriefSectionId = 'chronology' | 'scope' | 'gaps';
 
@@ -98,7 +104,6 @@ export class InvestigationStore {
     null,
   );
   private readonly entityFocusSignal = signal<EntityFocusTarget | null>(null);
-  private readonly maximizedPanelSignal = signal<EvidenceStageTab | null>(null);
   private readonly availableSignal = signal<InvestigationSummary[]>([]);
   private readonly selectedPackSignal = signal<string | null>(null);
   private readonly packEpochSignal = signal(0);
@@ -113,7 +118,6 @@ export class InvestigationStore {
   readonly chatFocusEpoch = this.chatFocusEpochSignal.asReadonly();
   readonly citationFocus = this.citationFocusSignal.asReadonly();
   readonly entityFocus = this.entityFocusSignal.asReadonly();
-  readonly maximizedPanel = this.maximizedPanelSignal.asReadonly();
   readonly available = this.availableSignal.asReadonly();
   readonly selectedPack = this.selectedPackSignal.asReadonly();
   readonly packEpoch = this.packEpochSignal.asReadonly();
@@ -297,14 +301,6 @@ export class InvestigationStore {
     this.chatTraceSignal.set(trace?.length ? [...trace] : []);
   }
 
-  toggleMaximize(panel: EvidenceStageTab): void {
-    this.maximizedPanelSignal.update((cur) => (cur === panel ? null : panel));
-  }
-
-  restorePanels(): void {
-    this.maximizedPanelSignal.set(null);
-  }
-
   reset(): void {
     this.stateSignal.set(null);
     this.statusSignal.set('idle');
@@ -313,7 +309,6 @@ export class InvestigationStore {
     this.chatFocusEpochSignal.set(0);
     this.citationFocusSignal.set(null);
     this.entityFocusSignal.set(null);
-    this.maximizedPanelSignal.set(null);
     this.availableSignal.set([]);
     this.selectedPackSignal.set(null);
     this.packEpochSignal.set(0);
@@ -364,7 +359,6 @@ export class InvestigationStore {
     this.chatFocusEpochSignal.set(0);
     this.citationFocusSignal.set(null);
     this.entityFocusSignal.set(null);
-    this.maximizedPanelSignal.set(null);
     this.buildTraceSignal.set([]);
     this.chatTraceSignal.set([]);
   }

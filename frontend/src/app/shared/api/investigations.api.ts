@@ -6,8 +6,10 @@ import { API_BASE_URL } from '../../core/api.config';
 import type {
   BuildInvestigationRequest,
   Citation,
+  EventLookupDto,
   InvestigationState,
   InvestigationSummary,
+  LogListDto,
   ResolvedCitationDto,
 } from './models';
 
@@ -43,6 +45,22 @@ export class InvestigationsApi {
     return this.http.get<InvestigationState>(
       `${this.apiBase}/investigations/state`,
       packName ? { params: { pack_name: packName } } : {},
+    );
+  }
+
+  /** Every event in the pack, marked the same way the summary counts them. */
+  listEvents(): Observable<LogListDto> {
+    return this.http.get<LogListDto>(
+      `${this.apiBase}/investigations/events`,
+      this.activePackName ? { params: { pack_name: this.activePackName } } : {},
+    );
+  }
+
+  /** Any event in the pack, with its place in the active incident. */
+  lookUpEvent(eventId: string): Observable<EventLookupDto> {
+    return this.http.get<EventLookupDto>(
+      `${this.apiBase}/investigations/events/${encodeURIComponent(eventId)}`,
+      this.activePackName ? { params: { pack_name: this.activePackName } } : {},
     );
   }
 

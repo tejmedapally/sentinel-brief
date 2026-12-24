@@ -46,4 +46,5 @@ npm-debug.log*
 # LangSmith / local caches
 .langsmith/
 backend/.cache/
-data/attack/.generated-attack-stix.json
+# Full MITRE bundle (~50 MB); only the slim attack_index.json is committed.
+data/attack/enterprise-attack.json

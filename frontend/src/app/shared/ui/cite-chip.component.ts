@@ -270,7 +270,12 @@ export class CiteChipComponent {
       'dst_ip',
       'dst_port',
       'file_name',
+      'bucket',
+      'bucket_owner',
+      'user_agent',
       'logon_type',
+      'source_ip',
+      'action',
     ];
     const rows: { key: string; value: string }[] = [];
     for (const key of prefer) {
@@ -279,7 +284,7 @@ export class CiteChipComponent {
         continue;
       }
       rows.push({ key, value: String(val) });
-      if (rows.length >= 6) {
+      if (rows.length >= 8) {
         break;
       }
     }

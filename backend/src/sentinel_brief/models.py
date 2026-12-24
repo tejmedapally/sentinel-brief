@@ -45,6 +45,36 @@ class TechniqueEvidencing(StrEnum):
     INFERRED = "inferred"
 
 
+class ExfiltrationStatus(StrEnum):
+    """How well the logs support an exfiltration claim."""
+
+    CONFIRMED = "confirmed"
+    LOGGED_UNCORROBORATED = "logged_uncorroborated"
+    NOT_OBSERVED = "not_observed"
+
+
+class Severity(StrEnum):
+    """Incident criticality, set by the rule in agents/overview.py."""
+
+    CRITICAL = "critical"
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
+class DetectorKind(StrEnum):
+    SIGMAHQ = "sigmahq"
+    CUSTOM = "custom"
+    OUTLIER = "outlier"
+
+
+class OutlierStatus(StrEnum):
+    """Whether the correlated chain backs up a statistical outlier."""
+
+    CORROBORATED = "corroborated"
+    DEMOTED = "demoted"
+
+
 class BlastKind(StrEnum):
     HOST = "host"
     ACCOUNT = "account"
@@ -250,6 +280,79 @@ class CoverageGap(BaseModel):
     limits_confidence_for: list[str] = Field(default_factory=list)
 
 
+class ExfiltrationAssessment(BaseModel):
+    """Code-decided exfiltration status with the events that support it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: ExfiltrationStatus
+    reason: str = Field(..., min_length=1)
+    citations: list[Citation] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _require_citations(self) -> ExfiltrationAssessment:
+        if self.status != ExfiltrationStatus.NOT_OBSERVED and not self.citations:
+            raise ValueError("An observed exfiltration status must cite its events")
+        return self
+
+
+class Detection(BaseModel):
+    """One detector's result on one event. Outliers are leads, never findings."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str = Field(..., min_length=1)
+    detector: DetectorKind
+    rule_id: str = Field(..., min_length=1)
+    title: str = Field(..., min_length=1)
+    level: str = Field(..., min_length=1)
+    technique_id: str | None = None
+    author: str | None = None
+    seed: bool = False
+    score: float | None = None
+    reasons: list[str] = Field(default_factory=list)
+    outlier_status: OutlierStatus | None = None
+
+
+class OverviewPoint(BaseModel):
+    """One line on the Summary page with the events behind it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(..., min_length=1)
+    detail: str = Field(..., min_length=1)
+    citations: list[Citation] = Field(default_factory=list)
+
+
+class SourceCount(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_type: SourceType
+    total: int = Field(..., ge=0)
+    linked: int = Field(..., ge=0)
+
+
+class IncidentOverview(BaseModel):
+    """Everything the Summary page shows except the prose. Code fills in all of it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    severity: Severity
+    severity_reasons: list[OverviewPoint] = Field(default_factory=list)
+    headline: str = Field(..., min_length=1)
+    events_total: int = Field(..., ge=0)
+    events_linked: int = Field(..., ge=0)
+    # Flagged by a detector but not connected to this incident.
+    events_flagged_unlinked: int = Field(..., ge=0)
+    sources: list[SourceCount] = Field(default_factory=list)
+    first_seen: datetime
+    last_seen: datetime
+    data_uploaded: str | None = None
+    actions: list[OverviewPoint] = Field(default_factory=list)
+    decisions: list[OverviewPoint] = Field(default_factory=list)
+    open_questions: list[OverviewPoint] = Field(default_factory=list)
+
+
 class Incident(BaseModel):
     """Correlated case within a build; chat/panels scope to one active incident."""
 
@@ -265,6 +368,8 @@ class Incident(BaseModel):
     finding_ids: list[str] = Field(default_factory=list)
     blast_radius: list[BlastRadiusItem] = Field(default_factory=list)
     gaps: list[CoverageGap] = Field(default_factory=list)
+    exfiltration: ExfiltrationAssessment | None = None
+    overview: IncidentOverview | None = None
 
 
 class InvestigationState(BaseModel):
@@ -279,6 +384,7 @@ class InvestigationState(BaseModel):
     built_at: datetime
     incidents: list[Incident] = Field(default_factory=list)
     active_incident_id: str | None = None
+    detections: list[Detection] = Field(default_factory=list)
     attack_catalogue_version: str = Field(..., min_length=1)
     pack_sha256: str = Field(..., min_length=1)
     pack_name: str = Field(..., min_length=1)

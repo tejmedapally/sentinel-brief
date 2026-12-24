@@ -18,5 +18,43 @@
     "T1071",
     "T1059",
     "T1003.001"
-  ]
+  ],
+  "attack_event_ids": [
+    "EVT-0221",
+    "EVT-0222",
+    "EVT-0223",
+    "EVT-0224",
+    "EVT-0225",
+    "EVT-0226",
+    "EVT-0227",
+    "EVT-0228",
+    "EVT-0229",
+    "EVT-0230",
+    "EVT-0231",
+    "EVT-0232",
+    "EVT-0233",
+    "EVT-0234",
+    "EVT-0235",
+    "EVT-0236",
+    "EVT-0237",
+    "EVT-0238",
+    "EVT-0239",
+    "EVT-0240",
+    "EVT-0241",
+    "EVT-0242"
+  ],
+  "hosts": [
+    "AUTH-SRV-01",
+    "FILE-SRV-02",
+    "WKSTN-07"
+  ],
+  "accounts": [
+    "jdavis"
+  ],
+  "exfiltration": {
+    "status": "logged_uncorroborated",
+    "event_ids": [
+      "EVT-0238"
+    ]
+  }
 }

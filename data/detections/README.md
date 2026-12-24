@@ -1,20 +1,30 @@
-# Detection pattern pack
+# Detection content
 
-This directory holds the versioned, deterministic indicator lists used by seed
-detection and ATT&CK behavior matching.
+| Path | What it is |
+|------|------------|
+| `sigmahq/rules/` | 72 hand-picked SigmaHQ rules, copied unchanged from the commit in `manifest.json` |
+| `sigmahq/checksums.json` | SHA-256 of each copied rule; a unit test fails if one is edited |
+| `custom/*.yml` | This project's own rules in Sigma format, including Sigma correlation rules for beacons, brute force, password spray and mass file access |
+| `event_aliases.json` | Vendor event names mapped to the event types the rules expect |
 
-- `patterns.json` — indicator values, event-name aliases, thresholds, rule
-  provenance, and source citations.
+SigmaHQ rules are under the Detection Rule License (DRL) 1.1. Each file keeps its author, and the UI shows the author beside a match.
 
-ATT&CK JSON supplies technique IDs and tactics. It does not supply process
-names, command tokens, ports, or logon-type spellings. Those indicators come
-from the public sources cited in `patterns.json`.
+## How the three detectors are used
 
-Refresh process:
+| Detector | Can start the attack chain | Can map ATT&CK |
+|----------|----------------------------|----------------|
+| SigmaHQ rules | Yes, at medium level or above | Only when the rule names exactly one technique |
+| Custom rules | Only rules marked `seed: true` | One technique and one tactic per rule |
+| PyOD outliers | No | No |
 
-1. Review the cited Sigma, Elastic, LOLBAS, Microsoft, and IANA sources.
-2. Update indicator values and `version` in `patterns.json`.
-3. Run unit tests and the golden eval.
+A SigmaHQ rule can list several techniques it might cover, so copying all of them would claim things the event does not show.
 
-The live investigation path reads this local file only. It does not download
-Sigma, LOLBAS, or MITRE content per request.
+An outlier is a lead. It is `corroborated` when the event is in the correlated chain and `demoted` when it is not.
+
+## Changing rules
+
+1. Edit `custom/*.yml`, or change `sigmahq/manifest.json` and run `uv run python scripts/vendor_sigmahq.py --from-checkout <sigma checkout>` from `backend/`.
+2. Bump `CORRELATE_VERSION` in `investigation_graph.py` so cached investigations rebuild.
+3. Run the unit tests and the golden eval.
+
+A rule that uses a Sigma feature the matcher does not support fails at load time. The live path reads these local files only.

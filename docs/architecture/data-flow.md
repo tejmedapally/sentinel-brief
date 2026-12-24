@@ -64,10 +64,15 @@ flowchart TB
 flowchart LR
   TRIG[Trigger] --> ING[ingest_sanitize<br/>strip note · SHA-256 · keep every event]
   ING --> PARSE[parse_normalize<br/>OCSF/ECS CanonicalEvent · UTC sort]
-  PARSE --> CORR[correlate<br/>NetworkX actor/host/IP graph]
-  CORR --> BLAST[blast_gaps<br/>connected components · data components]
-  BLAST --> ATK[enrich_attack<br/>pySigma match · bounded STIX lookup]
-  ATK --> SYN[synthesize_dossier<br/>LLM structured timeline/blast/gaps]
+  PARSE --> SHQ[detect_sigmahq<br/>unchanged SigmaHQ rules]
+  PARSE --> CUS[detect_custom<br/>custom Sigma + correlation rules]
+  PARSE --> OUT[detect_outliers<br/>PyOD Isolation Forest · leads only]
+  SHQ --> CORR[correlate<br/>rule seeds · NetworkX actor/host/IP graph]
+  CUS --> CORR
+  OUT --> CORR
+  CORR --> BLAST[blast_gaps<br/>connected components · data components · exfiltration status]
+  BLAST --> ATK[enrich_attack<br/>techniques from rule hits · attack_index.json]
+  ATK --> SYN[synthesize_dossier<br/>LLM writes summary and descriptions only]
   SYN --> VERD[verify_dossier<br/>EVT/T-ID + exfil disclaimer · max 2 retries]
   VERD --> PERS[persist<br/>investigation_dossier.json + CanonicalEvent index]
   PERS --> UI[Five tabs + chat]
@@ -96,6 +101,8 @@ flowchart TB
   AUTH --> UI[Angular 22 SPA]
   UI --> GET[GET /investigations/state<br/>active incident]
   GET --> CACHE[(Cached state)]
+  UI --> LOOK[GET /investigations/events/ID<br/>any event · in incident or not · detections]
+  LOOK --> CACHE
   UI --> RES[POST /investigations/citations/resolve<br/>inline SIEM fields + floating overlay]
   RES --> EV[(Loaded evidence)]
   UI --> CHAT[POST /chat]
@@ -119,7 +126,7 @@ flowchart TB
 ```mermaid
 flowchart TB
   PACK[siem_logs.json] --> API[FastAPI build]
-  ATK[Bundled ATT&CK STIX] --> API
+  ATK[Slim ATT&CK index] --> API
   UI[Angular · investigation dropdown] -->|pack_name · open · Refresh| API
   API --> ING[Sanitize + canonical parse]
   ING --> CORR[Seed + chain correlate + data-component gaps]

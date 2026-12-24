@@ -4,7 +4,6 @@ import {
   effect,
   inject,
   input,
-  output,
   signal,
 } from '@angular/core';
 
@@ -30,11 +29,8 @@ import { EmptyStateComponent } from '../empty-state.component';
   template: `
     <app-panel-shell
       title="Blast radius"
-      panelId="blast_radius"
-      [maximized]="maximized()"
       [compact]="compact()"
       [scrollBody]="false"
-      (maximizeToggle)="maximizeToggle.emit()"
     >
       @if (status() === 'building') {
         <app-empty-state
@@ -305,9 +301,7 @@ export class BlastPanelComponent {
 
   readonly status = input<InvestigationStatus>('idle');
   readonly items = input<BlastRadiusItemDto[]>([]);
-  readonly maximized = input(false);
   readonly compact = input(false);
-  readonly maximizeToggle = output<void>();
 
   readonly selectedKey = signal<string | null>(null);
   private readonly lastEntityEpoch = signal(0);

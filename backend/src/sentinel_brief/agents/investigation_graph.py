@@ -1,22 +1,25 @@
 """
 Investigation LangGraph:
-ingest → parse → correlate → blast/gaps → ATT&CK → synthesize → verify → persist.
+ingest → parse → [SigmaHQ | custom Sigma | PyOD outliers] → correlate → blast/gaps
+→ ATT&CK → synthesize → verify → persist.
+
+The three detectors are independent branches of one graph step. They run on
+Python threads, so the gain is separation, not speed.
 """
 
 from __future__ import annotations
 
+import operator
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
 from langgraph.graph import END, StateGraph
 from langsmith import traceable
 
-from sentinel_brief.agents.investigation_llm import (
-    propose_attack_techniques,
-    synthesize_dossier_narratives,
-)
+from sentinel_brief.agents.investigation_llm import synthesize_dossier_narratives
+from sentinel_brief.agents.overview import build_overview, plain_summary
 from sentinel_brief.agents.workflow_trace import step
 from sentinel_brief.attack.catalogue import get_attack_catalogue
 from sentinel_brief.attack.data_components import detect_technique_data_gaps
@@ -24,12 +27,24 @@ from sentinel_brief.attack.map_findings import map_techniques_onto_findings
 from sentinel_brief.correlate.blast_radius import extract_blast_radius
 from sentinel_brief.correlate.chain import correlate_chain
 from sentinel_brief.correlate.dossier_store import persist_investigation_dossier
+from sentinel_brief.correlate.entities import parse_networks
+from sentinel_brief.correlate.exfiltration import assess_exfiltration
 from sentinel_brief.correlate.gaps import detect_coverage_gaps
 from sentinel_brief.correlate.origins import build_findings_for_incident
 from sentinel_brief.correlate.timeline import build_timeline
+from sentinel_brief.detect.hits import BehaviorHit, merge_hits
+from sentinel_brief.detect.outliers import OutlierLead, detect_outliers
+from sentinel_brief.detect.packs import custom_pack, run_custom, run_sigmahq, sigmahq_pack
+from sentinel_brief.detect.records import build_detections
 from sentinel_brief.guardrails.dossier import DossierVerifyError, verify_dossier
 from sentinel_brief.ingest import EvidencePack, display_range, normalize_pack
-from sentinel_brief.models import EvidenceEvent, Incident, InvestigationState
+from sentinel_brief.models import (
+    Detection,
+    EvidenceEvent,
+    ExfiltrationAssessment,
+    Incident,
+    InvestigationState,
+)
 from sentinel_brief.observability.langsmith import investigation_trace_context
 from sentinel_brief.observability.metrics import timed_section
 from sentinel_brief.packs import (
@@ -41,7 +56,7 @@ from sentinel_brief.storage import get_investigation_repository
 
 PACK_INCIDENT_ID = "main"
 PACK_INCIDENT_TITLE = "Primary intrusion path"
-CORRELATE_VERSION = "5"
+CORRELATE_VERSION = "7"
 MAX_DOSSIER_RETRIES = 2
 
 
@@ -50,6 +65,12 @@ class InvestigationGraphState(TypedDict, total=False):
     pack: EvidencePack
     catalogue_version: str
     events: list[EvidenceEvent]
+    sigmahq_hits: dict[str, list[BehaviorHit]]
+    custom_hits: dict[str, list[BehaviorHit]]
+    outliers: list[OutlierLead]
+    hits: dict[str, list[BehaviorHit]]
+    detections: list[Detection]
+    exfiltration: ExfiltrationAssessment
     correlated_events: list[EvidenceEvent]
     timeline: list[Any]
     findings: list[Any]
@@ -62,7 +83,8 @@ class InvestigationGraphState(TypedDict, total=False):
     dossier_retries: int
     verify_feedback: str | None
     state: InvestigationState
-    workflow_trace: list[dict[str, Any]]
+    # Three detectors write in the same step, so the trace needs a reducer.
+    workflow_trace: Annotated[list[dict[str, Any]], operator.add]
     error: str | None
 
 
@@ -88,8 +110,16 @@ def _tool_timeline(
     incident_id: str,
     events: list[EvidenceEvent],
     metadata: dict[str, Any] | None = None,
+    hits: dict[str, list[BehaviorHit]] | None = None,
+    exfiltration: ExfiltrationAssessment | None = None,
 ):
-    return build_timeline(incident_id=incident_id, events=events, metadata=metadata)
+    return build_timeline(
+        incident_id=incident_id,
+        events=events,
+        metadata=metadata,
+        hits=hits,
+        exfiltration=exfiltration.status if exfiltration else None,
+    )
 
 
 @traceable(name="tool_map_attack", run_type="tool")
@@ -98,17 +128,19 @@ def _tool_map_attack(
     events: list[EvidenceEvent],
     catalogue: Any,
     metadata: dict[str, Any] | None = None,
+    hits: dict[str, list[BehaviorHit]] | None = None,
 ):
     return map_techniques_onto_findings(
         findings,
         events,
         catalogue=catalogue,
         metadata=metadata,
+        hits=hits,
     )
 
 
 def _node_ingest_sanitize(state: InvestigationGraphState) -> InvestigationGraphState:
-    trace = list(state.get("workflow_trace") or [])
+    trace: list[dict[str, Any]] = []
     pack = _tool_load_pack()
     events = list(pack.events)
     trace.append(
@@ -131,7 +163,7 @@ def _node_ingest_sanitize(state: InvestigationGraphState) -> InvestigationGraphS
 def _node_parse_normalize(state: InvestigationGraphState) -> InvestigationGraphState:
     if state.get("error"):
         return {}
-    trace = list(state.get("workflow_trace") or [])
+    trace: list[dict[str, Any]] = []
     pack = state.get("pack")
     if pack is None:
         return {"error": "Evidence pack missing before parse/normalize"}
@@ -154,30 +186,101 @@ def _node_parse_normalize(state: InvestigationGraphState) -> InvestigationGraphS
     }
 
 
+def _pack_networks(state: InvestigationGraphState) -> list[Any]:
+    metadata = dict(getattr(state.get("pack"), "metadata", {}) or {})
+    return parse_networks(metadata.get("known_internal_subnets"))
+
+
+def _node_detect_sigmahq(state: InvestigationGraphState) -> InvestigationGraphState:
+    if state.get("error"):
+        return {}
+    hits = run_sigmahq(list(state.get("events") or []), _pack_networks(state))
+    return {
+        "sigmahq_hits": hits,
+        "workflow_trace": [
+            step(
+                "detect_sigmahq",
+                tools=["pysigma"],
+                detail="Run the vendored SigmaHQ rules unchanged",
+                counts={"rules": len(sigmahq_pack().rules), "events_hit": len(hits)},
+            )
+        ],
+    }
+
+
+def _node_detect_custom(state: InvestigationGraphState) -> InvestigationGraphState:
+    if state.get("error"):
+        return {}
+    hits = run_custom(list(state.get("events") or []), _pack_networks(state))
+    pack = custom_pack()
+    return {
+        "custom_hits": hits,
+        "workflow_trace": [
+            step(
+                "detect_custom",
+                tools=["pysigma"],
+                detail="Run custom Sigma rules, including multi-event correlation rules",
+                counts={
+                    "rules": len(pack.rules) + len(pack.correlations),
+                    "events_hit": len(hits),
+                },
+            )
+        ],
+    }
+
+
+def _node_detect_outliers(state: InvestigationGraphState) -> InvestigationGraphState:
+    if state.get("error"):
+        return {}
+    leads = detect_outliers(list(state.get("events") or []))
+    return {
+        "outliers": leads,
+        "workflow_trace": [
+            step(
+                "detect_outliers",
+                tools=["pyod_iforest"],
+                detail="Rank statistically unusual events as leads, not findings",
+                counts={"leads": len(leads)},
+            )
+        ],
+    }
+
+
 def _node_correlate(state: InvestigationGraphState) -> InvestigationGraphState:
     if state.get("error"):
         return {}
-    trace = list(state.get("workflow_trace") or [])
+    trace: list[dict[str, Any]] = []
     events = list(state.get("events") or [])
     pack = state.get("pack")
     metadata = dict(getattr(pack, "metadata", {}) or {})
     catalogue = get_attack_catalogue()
-    chain = correlate_chain(events, metadata=metadata)
+    # Custom rules rank first because each one pins a single tactic.
+    hits = merge_hits(state.get("custom_hits") or {}, state.get("sigmahq_hits") or {})
+    chain = correlate_chain(events, metadata=metadata, hits=hits)
     correlated = list(chain.events)
+    detections = build_detections(
+        hits=hits,
+        outliers=list(state.get("outliers") or []),
+        chain_ids={event.event_id for event in correlated},
+    )
+    corroborated = sum(1 for item in detections if item.outlier_status == "corroborated")
     trace.append(
         step(
             "correlate",
             tools=["tool_detect_seeds", "tool_networkx_entity_graph"],
-            detail="Isolate high-signal anomalies and expand the NetworkX actor/host/IP graph",
+            detail="Seed from rule hits, expand the NetworkX actor/host/IP graph, check outliers",
             counts={
                 "seed_events": len(chain.seed_ids),
                 "correlated_events": len(correlated),
+                "outliers_corroborated": corroborated,
             },
         )
     )
     return {
         "catalogue_version": catalogue.version,
         "correlated_events": correlated,
+        "hits": hits,
+        "detections": detections,
         "workflow_trace": trace,
     }
 
@@ -185,15 +288,24 @@ def _node_correlate(state: InvestigationGraphState) -> InvestigationGraphState:
 def _node_blast_gaps(state: InvestigationGraphState) -> InvestigationGraphState:
     if state.get("error"):
         return {}
-    trace = list(state.get("workflow_trace") or [])
+    trace: list[dict[str, Any]] = []
     events = list(state.get("events") or [])
     correlated = list(state.get("correlated_events") or [])
     pack = state.get("pack")
     metadata = dict(getattr(pack, "metadata", {}) or {})
+    hits = state.get("hits") or {}
+    exfiltration = assess_exfiltration(
+        chain=correlated,
+        events=events,
+        networks=_pack_networks(state),
+        hits=hits,
+    )
     timeline = _tool_timeline(
         incident_id=PACK_INCIDENT_ID,
         events=correlated,
         metadata=metadata,
+        hits=hits,
+        exfiltration=exfiltration,
     )
     blast = extract_blast_radius(
         incident_id=PACK_INCIDENT_ID,
@@ -211,7 +323,10 @@ def _node_blast_gaps(state: InvestigationGraphState) -> InvestigationGraphState:
         step(
             "blast_gaps",
             tools=["tool_networkx_components", "tool_data_components"],
-            detail="Traverse the entity graph and check MITRE data-component coverage",
+            detail=(
+                "Traverse the entity graph, check MITRE data-component coverage; "
+                f"exfiltration {exfiltration.status.value}"
+            ),
             counts={
                 "timeline_entries": len(timeline),
                 "blast_items": len(blast),
@@ -223,6 +338,7 @@ def _node_blast_gaps(state: InvestigationGraphState) -> InvestigationGraphState:
         "timeline": timeline,
         "blast": blast,
         "gaps": gaps,
+        "exfiltration": exfiltration,
         "workflow_trace": trace,
     }
 
@@ -230,7 +346,7 @@ def _node_blast_gaps(state: InvestigationGraphState) -> InvestigationGraphState:
 def _node_enrich_attack(state: InvestigationGraphState) -> InvestigationGraphState:
     if state.get("error"):
         return {}
-    trace = list(state.get("workflow_trace") or [])
+    trace: list[dict[str, Any]] = []
     catalogue = get_attack_catalogue()
     events = list(state.get("events") or [])
     pack = state.get("pack")
@@ -239,8 +355,7 @@ def _node_enrich_attack(state: InvestigationGraphState) -> InvestigationGraphSta
         incident_id=PACK_INCIDENT_ID,
         timeline=list(state.get("timeline") or []),
     )
-    findings = _tool_map_attack(findings, events, catalogue, metadata)
-    findings = propose_attack_techniques(list(findings), events, metadata)
+    findings = _tool_map_attack(findings, events, catalogue, metadata, state.get("hits") or {})
     gaps = list(state.get("gaps") or [])
     existing_gap_ids = {gap.gap_id for gap in gaps}
     for gap in detect_technique_data_gaps(events=events, findings=findings):
@@ -250,15 +365,22 @@ def _node_enrich_attack(state: InvestigationGraphState) -> InvestigationGraphSta
     tech_count = sum(len(f.attack_techniques or []) for f in findings)
     timeline = list(state.get("timeline") or [])
     blast = list(state.get("blast") or [])
-    summary = (
-        f"{len(timeline)} phase(s), {len(findings)} finding(s), "
-        f"{len(blast)} blast item(s), {len(gaps)} gap(s)."
+    draft = Incident(
+        incident_id=PACK_INCIDENT_ID,
+        title=PACK_INCIDENT_TITLE,
+        severity_rank=100,
+        timeline=timeline,
+        findings=findings,
+        blast_radius=blast,
+        gaps=gaps,
+        exfiltration=state.get("exfiltration"),
     )
+    summary = plain_summary(draft, {event.event_id: event for event in events})
     trace.append(
         step(
             "enrich_attack",
-            tools=["tool_sigma_match", "tool_stix_lookup", "tool_map_attack"],
-            detail="Deterministic Sigma match, then bounded STIX lookup for extra IDs",
+            tools=["tool_map_attack", "attack_index"],
+            detail="Attach techniques from rule hits, named from the local ATT&CK index",
             counts={"technique_links": tech_count, "incidents": 1 if events else 0},
         )
     )
@@ -277,12 +399,14 @@ def _node_enrich_attack(state: InvestigationGraphState) -> InvestigationGraphSta
 def _node_synthesize_dossier(state: InvestigationGraphState) -> InvestigationGraphState:
     if state.get("error"):
         return {}
-    trace = list(state.get("workflow_trace") or [])
+    trace: list[dict[str, Any]] = []
     timeline, findings, summary = synthesize_dossier_narratives(
         timeline=list(state.get("timeline") or []),
         findings=list(state.get("findings") or []),
         incident_summary=str(state.get("incident_summary") or ""),
         gaps=list(state.get("gaps") or []),
+        exfiltration=state.get("exfiltration"),
+        feedback=state.get("verify_feedback"),
     )
     retries = int(state.get("dossier_retries") or 0)
     trace.append(
@@ -314,27 +438,27 @@ def _assemble_incidents(state: InvestigationGraphState) -> list[Incident]:
     findings = list(state.get("findings") or [])
     blast = list(state.get("blast") or [])
     gaps = list(state.get("gaps") or [])
-    return [
-        Incident(
-            incident_id=PACK_INCIDENT_ID,
-            title=PACK_INCIDENT_TITLE,
-            severity_rank=100,
-            is_default_candidate=True,
-            summary=str(state.get("incident_summary") or "")
-            or "No events in this investigation.",
-            timeline=timeline,
-            findings=findings,
-            finding_ids=[finding.finding_id for finding in findings],
-            blast_radius=blast,
-            gaps=gaps,
-        )
-    ]
+    incident = Incident(
+        incident_id=PACK_INCIDENT_ID,
+        title=PACK_INCIDENT_TITLE,
+        severity_rank=100,
+        is_default_candidate=True,
+        summary=str(state.get("incident_summary") or "") or "No events in this investigation.",
+        timeline=timeline,
+        findings=findings,
+        finding_ids=[finding.finding_id for finding in findings],
+        blast_radius=blast,
+        gaps=gaps,
+        exfiltration=state.get("exfiltration"),
+    )
+    overview = build_overview(incident, events, list(state.get("detections") or []))
+    return [incident.model_copy(update={"overview": overview})]
 
 
 def _node_verify_dossier(state: InvestigationGraphState) -> InvestigationGraphState:
     if state.get("error"):
         return {}
-    trace = list(state.get("workflow_trace") or [])
+    trace: list[dict[str, Any]] = []
     pack = state.get("pack")
     if pack is None:
         return {"error": "Evidence pack missing before dossier verification"}
@@ -399,7 +523,7 @@ def _route_after_verify(
 def _node_persist(state: InvestigationGraphState) -> InvestigationGraphState:
     if state.get("error"):
         return {}
-    trace = list(state.get("workflow_trace") or [])
+    trace: list[dict[str, Any]] = []
     pack = state["pack"]
     incidents = _assemble_incidents(state)
     display_start, display_end = display_range(pack)
@@ -411,6 +535,7 @@ def _node_persist(state: InvestigationGraphState) -> InvestigationGraphState:
         built_at=datetime.now(UTC),
         incidents=incidents,
         active_incident_id=PACK_INCIDENT_ID if incidents else None,
+        detections=list(state.get("detections") or []),
         attack_catalogue_version=state.get("catalogue_version")
         or get_attack_catalogue().version,
         pack_sha256=pack.file_sha256,
@@ -429,14 +554,15 @@ def _node_persist(state: InvestigationGraphState) -> InvestigationGraphState:
             counts={"incidents": len(incidents)},
         )
     )
+    full_trace = [*(state.get("workflow_trace") or []), *trace]
     persist_investigation_dossier(
         state=inv_state,
         pack=pack,
-        workflow_trace=trace,
+        workflow_trace=full_trace,
     )
     user_id = state["user_id"]
     payload = state_to_api_dict(inv_state)
-    payload["workflow_trace"] = trace
+    payload["workflow_trace"] = full_trace
     repo = get_investigation_repository()
     repo.put(_cache_key(user_id, pack.path.name), payload, ttl_seconds=60 * 60 * 8)
     return {"state": inv_state, "workflow_trace": trace}
@@ -446,6 +572,9 @@ def build_investigation_graph():
     graph = StateGraph(InvestigationGraphState)
     graph.add_node("ingest_sanitize", _node_ingest_sanitize)
     graph.add_node("parse_normalize", _node_parse_normalize)
+    graph.add_node("detect_sigmahq", _node_detect_sigmahq)
+    graph.add_node("detect_custom", _node_detect_custom)
+    graph.add_node("detect_outliers", _node_detect_outliers)
     graph.add_node("correlate", _node_correlate)
     graph.add_node("blast_gaps", _node_blast_gaps)
     graph.add_node("enrich_attack", _node_enrich_attack)
@@ -454,7 +583,11 @@ def build_investigation_graph():
     graph.add_node("persist", _node_persist)
     graph.set_entry_point("ingest_sanitize")
     graph.add_edge("ingest_sanitize", "parse_normalize")
-    graph.add_edge("parse_normalize", "correlate")
+    detectors = ["detect_sigmahq", "detect_custom", "detect_outliers"]
+    for detector in detectors:
+        graph.add_edge("parse_normalize", detector)
+    # A list source makes correlate wait for all three.
+    graph.add_edge(detectors, "correlate")
     graph.add_edge("correlate", "blast_gaps")
     graph.add_edge("blast_gaps", "enrich_attack")
     graph.add_edge("enrich_attack", "synthesize_dossier")

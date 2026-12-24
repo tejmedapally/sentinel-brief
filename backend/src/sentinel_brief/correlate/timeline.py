@@ -16,10 +16,12 @@ from sentinel_brief.correlate.entities import (
     field_text,
     parse_networks,
 )
+from sentinel_brief.detect.hits import HitIndex
 from sentinel_brief.models import (
     Citation,
     CitationRefType,
     EvidenceEvent,
+    ExfiltrationStatus,
     TimelineEntry,
     TimelinePhase,
 )
@@ -45,10 +47,11 @@ def assign_phase(
     event: EvidenceEvent,
     *,
     metadata: dict[str, Any] | None = None,
+    hits: HitIndex | None = None,
 ) -> TimelinePhase:
     """Deterministic ATT&CK tactic for a single event (no LLM)."""
     networks = parse_networks((metadata or {}).get("known_internal_subnets"))
-    return phase_for_event(event, networks=networks)
+    return phase_for_event(event, networks=networks, hits=hits)
 
 
 def _citation_for_event(event: EvidenceEvent) -> Citation:
@@ -122,6 +125,7 @@ def _format_utc_span(start: datetime, end: datetime) -> str:
 def _summarize_bucket(
     phase: TimelinePhase,
     events: list[EvidenceEvent],
+    exfiltration: ExfiltrationStatus | None,
 ) -> str:
     hosts = sorted({h for e in events if (h := _host_hint(e))})
     users = sorted({u for e in events if (u := _user_hint(e))})
@@ -136,19 +140,18 @@ def _summarize_bucket(
         f"{event_word}{host_bit}{user_bit} ({_format_utc_span(start, end)})."
     )
     base += _process_lineage_hint(events)
-    if phase == TimelinePhase.EXFILTRATION:
-        has_egress = any(e.event_name == "network_connection" for e in events)
-        if not has_egress:
-            base += (
-                " Cannot confirm external egress from network telemetry alone "
-                "in this bucket; cloud/file upload evidence is cited as-is."
-            )
+    if phase == TimelinePhase.EXFILTRATION and exfiltration != ExfiltrationStatus.CONFIRMED:
+        base += (
+            " Cannot confirm external egress: only one log source records this activity, "
+            "so the upload evidence is cited as-is."
+        )
     return base
 
 
 def _executive_bucket(
     phase: TimelinePhase,
     events: list[EvidenceEvent],
+    exfiltration: ExfiltrationStatus | None,
 ) -> str:
     """Board-oriented sentence from the same hosts/users/sources/counts (no LLM)."""
     hosts = sorted({h for e in events if (h := _host_hint(e))})
@@ -171,12 +174,8 @@ def _executive_bucket(
         f"({n} cited {evt}{src})."
     )
     base += _process_lineage_hint(events)
-    if phase == TimelinePhase.EXFILTRATION:
-        has_egress = any(e.event_name == "network_connection" for e in events)
-        if not has_egress:
-            base += (
-                " External egress is not confirmed from network telemetry alone."
-            )
+    if phase == TimelinePhase.EXFILTRATION and exfiltration != ExfiltrationStatus.CONFIRMED:
+        base += " External egress is not confirmed by a second log source."
     return base
 
 
@@ -185,6 +184,8 @@ def build_timeline(
     incident_id: str,
     events: Sequence[EvidenceEvent],
     metadata: dict[str, Any] | None = None,
+    hits: HitIndex | None = None,
+    exfiltration: ExfiltrationStatus | None = None,
 ) -> list[TimelineEntry]:
     """
     Build a chronological, phase-collapsed timeline for one incident.
@@ -203,7 +204,7 @@ def build_timeline(
     # One bucket per observed phase; narrative order = first event time in that phase.
     by_phase: dict[TimelinePhase, list[EvidenceEvent]] = {}
     for event in ordered:
-        phase = assign_phase(event, metadata=metadata)
+        phase = assign_phase(event, metadata=metadata, hits=hits)
         by_phase.setdefault(phase, []).append(event)
 
     buckets = sorted(
@@ -229,8 +230,8 @@ def build_timeline(
                 incident_id=incident_id,
                 order=order,
                 phase=phase,
-                summary=_summarize_bucket(phase, bucket_events),
-                executive_summary=_executive_bucket(phase, bucket_events),
+                summary=_summarize_bucket(phase, bucket_events, exfiltration),
+                executive_summary=_executive_bucket(phase, bucket_events, exfiltration),
                 citations=unique,
             )
         )

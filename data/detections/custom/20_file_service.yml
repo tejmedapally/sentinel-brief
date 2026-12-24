@@ -1,0 +1,197 @@
+title: Large file or archive written to disk
+id: 5b1e0c10-0002-4a10-9a01-000000000001
+name: staged-archive
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1074/001/
+logsource:
+  category: file_event
+  product: windows
+detection:
+  archive:
+    TargetFilename|endswith:
+      - '.zip'
+      - '.7z'
+      - '.rar'
+      - '.cab'
+  large:
+    FileSize|gte: 50000000
+  condition: archive or large
+level: medium
+tags:
+  - attack.collection
+  - attack.t1074.001
+custom:
+  seed: true
+  evidencing: direct
+---
+title: LSASS dump file name
+id: 5b1e0c10-0002-4a10-9a01-000000000002
+name: lsass-dump-file
+status: test
+references:
+  - https://github.com/SigmaHQ/sigma/blob/master/rules/windows/file/file_event/file_event_win_lsass_default_dump_file_names.yml
+  - https://attack.mitre.org/techniques/T1003/001/
+logsource:
+  category: file_event
+  product: windows
+detection:
+  selection_name:
+    TargetFilename|contains:
+      - 'lsass'
+      - 'nanodump'
+  selection_extension:
+    TargetFilename|endswith:
+      - '.dmp'
+      - '.zip'
+      - '.rar'
+      - '.tmp'
+  condition: all of selection_*
+level: high
+tags:
+  - attack.credential-access
+  - attack.t1003.001
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Temporary dump-like file
+id: 5b1e0c10-0002-4a10-9a01-000000000003
+name: temp-dump-file
+status: experimental
+description: Weak on its own. It only suggests a dump when the chain already shows LSASS access.
+references:
+  - https://attack.mitre.org/techniques/T1003/001/
+logsource:
+  category: file_event
+  product: windows
+detection:
+  selection:
+    TargetFilename|contains: '\temp\'
+    TargetFilename|endswith:
+      - '.tmp'
+      - '.dmp'
+  filter_large:
+    FileSize|gte: 50000000
+  condition: selection and not filter_large
+level: medium
+tags:
+  - attack.credential-access
+  - attack.t1003.001
+custom:
+  seed: true
+  evidencing: inferred
+---
+title: File deleted
+id: 5b1e0c10-0002-4a10-9a01-000000000004
+name: file-deletion
+status: test
+description: Context only. Deletion matters when the file belongs to a chain already found.
+references:
+  - https://attack.mitre.org/techniques/T1070/004/
+logsource:
+  category: file_delete
+  product: windows
+detection:
+  selection:
+    TargetFilename|exists: true
+  condition: selection
+level: low
+tags:
+  - attack.stealth
+  - attack.t1070.004
+custom:
+  seed: false
+  evidencing: direct
+---
+title: PsExec service installed
+id: 5b1e0c10-0002-4a10-9a01-000000000005
+name: psexec-service
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1021/002/
+logsource:
+  product: windows
+  service: system
+detection:
+  service_name:
+    ServiceName|contains: 'psexe'
+  service_path:
+    ImagePath|contains: 'psexe'
+  condition: 1 of service_*
+level: high
+tags:
+  - attack.lateral-movement
+  - attack.t1021.002
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Service execution through PsExec
+id: 5b1e0c10-0002-4a10-9a01-000000000006
+name: psexec-execution
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1569/002/
+logsource:
+  product: windows
+  service: system
+detection:
+  service_name:
+    ServiceName|contains: 'psexe'
+  service_path:
+    ImagePath|contains: 'psexe'
+  condition: 1 of service_*
+level: high
+tags:
+  - attack.execution
+  - attack.t1569.002
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Windows service installed
+id: 5b1e0c10-0002-4a10-9a01-000000000007
+name: windows-service
+status: test
+description: No tactic tag, because a new service can be persistence or privilege escalation.
+references:
+  - https://attack.mitre.org/techniques/T1543/003/
+logsource:
+  product: windows
+  service: system
+detection:
+  selection:
+    EventID: 7045
+  filter_name:
+    ServiceName|contains: 'psexe'
+  filter_path:
+    ImagePath|contains: 'psexe'
+  condition: selection and not 1 of filter_*
+level: medium
+tags:
+  - attack.t1543.003
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Windows service deleted
+id: 5b1e0c10-0002-4a10-9a01-000000000008
+name: service-delete
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1070/
+logsource:
+  product: sentinel
+  service: service_delete
+detection:
+  selection:
+    ServiceName|exists: true
+  condition: selection
+level: medium
+tags:
+  - attack.stealth
+  - attack.t1070
+custom:
+  seed: true
+  evidencing: inferred

@@ -167,7 +167,7 @@ Sources stream into the **SIEM**. Alerts land on **EventBridge**, land as jobs o
 |-------|-----------------|---------|---------|
 | **DynamoDB `app`** | User profiles (if not Cognito-only), role, session denylist/refresh meta | API | API |
 | **DynamoDB `investigation`** | `investigation_id`, `window_*`, `evidence_hash`, full `InvestigationState` JSON (or S3 pointer), `ttl` | API, worker | API (panels, chat) |
-| **S3 evidence** | SIEM export packs, enrichment fixtures (MVP), ATT&CK STIX version | Deploy / refresh job | API, worker, MCP |
+| **S3 evidence** | SIEM export packs, enrichment fixtures (MVP), ATT&CK index version | Deploy / refresh job | API, worker, MCP |
 | **S3 UI** | Angular static assets | CI/CD | CloudFront |
 | **Secrets Manager / SSM** | JWT secret (MVP), Bedrock/LangSmith keys if not IAM-only | Ops | API, worker |
 

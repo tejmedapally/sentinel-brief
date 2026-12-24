@@ -50,3 +50,25 @@ export function phaseTitle(phase: string): string {
   }
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
+
+/** ATT&CK tactics in words a non-specialist can follow. None claims success. */
+const PLAIN_PHASES: Record<string, string> = {
+  reconnaissance: 'Researched the target',
+  resource_development: 'Prepared tools',
+  initial_access: 'Got in',
+  execution: 'Ran a command',
+  persistence: 'Set up a way back in',
+  privilege_escalation: 'Gained more control',
+  defense_evasion: 'Tried to hide',
+  credential_access: 'Went after passwords',
+  discovery: 'Looked around',
+  lateral_movement: 'Moved to other systems',
+  collection: 'Gathered files',
+  command_and_control: 'Contacted an outside server',
+  exfiltration: 'Uploaded data outside',
+  impact: 'Caused damage',
+};
+
+export function plainPhase(phase: string): string {
+  return PLAIN_PHASES[phase] ?? phaseTitle(phase);
+}

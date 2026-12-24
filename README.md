@@ -1,6 +1,6 @@
-﻿# Sentinel Brief
+# Sentinel Brief
 
-Authenticated SIEM investigation workspace (Angular 22 + FastAPI) for the Meridian Health Partners synthetic pack (`data/siem_logs.json`): cited chronology (**Attack Brief**), **Blast**, **ATT&CK**, and **Gaps** tabs, role-aware chat with panel/entity deep-links and a floating citation overlay, and a fail-closed golden evaluation gate. A later SIEM JSON is loaded as a second investigation.
+Authenticated SIEM investigation workspace (Angular 22 + FastAPI) for the Meridian Health Partners synthetic pack (`data/siem_logs.json`): a **Summary** landing page (severity, event counts, next steps, leadership decisions), cited chronology (**Attack Brief**), **Blast**, **ATT&CK**, **Gaps**, and **Logs** tabs, role-aware chat with panel/entity deep-links and a floating citation overlay, and a fail-closed golden evaluation gate. A later SIEM JSON is loaded as a second investigation.
 
 ## Layout
 
@@ -8,7 +8,7 @@ Authenticated SIEM investigation workspace (Angular 22 + FastAPI) for the Meridi
 |------|---------|
 | `backend/` | FastAPI API (`sentinel_brief`), dual LangGraph workflows, MCP evidence tools |
 | `frontend/` | Angular 22 SPA (`sentinel-brief-ui`) |
-| `data/` | Original SIEM pack (`siem_logs.json`), ATT&CK catalogue, detection patterns, and canonical field map |
+| `data/` | Original SIEM pack (`siem_logs.json`), slim ATT&CK index, SigmaHQ and custom Sigma rules, and canonical field map |
 | `evals/` | Golden pack + `run_eval.py` (release gate) |
 | `docs/` | Architecture DFDs, AWS target, ADRs, engineering standards, [interview walkthrough](docs/interview-walkthrough.md) |
 | `infra/` | Container Lambda / S3+CloudFront / Bedrock deployment notes |
@@ -47,6 +47,6 @@ uv run sentinel-brief-eval                  # full gate including live Bedrock A
 uv run sentinel-brief-eval --skip-appendix  # structural / correlation checks only (no LLM calls)
 ```
 
-Scores reconstruction, origins, citation invent-checks, dataset integrity, `note` stripping, and all 10 Appendix A questions × both roles. Golden data lives only under `evals/golden/` and must not be read by the live investigation path.
+Scores the exact attack chain, hosts and accounts, exfiltration status (including with the upload removed), each detector, origins, citation invent-checks, dataset integrity, `note` stripping, and all 10 Appendix A questions × both roles. Golden data lives only under `evals/golden/` and must not be read by the live investigation path.
 
 Full validation scenarios: [specs/001-incident-investigation/quickstart.md](specs/001-incident-investigation/quickstart.md).

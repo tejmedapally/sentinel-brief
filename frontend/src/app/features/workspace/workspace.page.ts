@@ -10,8 +10,10 @@ import {
 import { AuthService } from '../../core/auth';
 import type { PanelFocus } from '../../shared/api';
 import { formatSbDateShort } from '../../shared/datetime';
+import { normalizeEventId } from '../../shared/event-detail';
 import {
   CitationDrawerComponent,
+  CitationDrawerService,
   SourceLegendComponent,
 } from '../../shared/ui';
 import {
@@ -26,12 +28,16 @@ import { AttackBriefComponent } from './panels/attack-brief.component';
 import { AttackPanelComponent } from './panels/attack-panel.component';
 import { BlastPanelComponent } from './panels/blast-panel.component';
 import { GapsPanelComponent } from './panels/gaps-panel.component';
+import { LogsPanelComponent } from './panels/logs-panel.component';
+import { SummaryPanelComponent } from './panels/summary-panel.component';
 
 const EVIDENCE_TABS: { id: EvidenceStageTab; label: string }[] = [
+  { id: 'summary', label: 'Summary' },
   { id: 'brief', label: 'Brief' },
   { id: 'blast_radius', label: 'Blast' },
   { id: 'attack', label: 'ATT&CK' },
   { id: 'gaps', label: 'Gaps' },
+  { id: 'logs', label: 'Logs' },
 ];
 
 @Component({
@@ -42,6 +48,8 @@ const EVIDENCE_TABS: { id: EvidenceStageTab; label: string }[] = [
     BlastPanelComponent,
     AttackPanelComponent,
     GapsPanelComponent,
+    SummaryPanelComponent,
+    LogsPanelComponent,
     SourceLegendComponent,
     CitationDrawerComponent,
   ],
@@ -51,10 +59,12 @@ const EVIDENCE_TABS: { id: EvidenceStageTab; label: string }[] = [
 export class WorkspacePage implements OnInit {
   readonly auth = inject(AuthService);
   readonly investigations = inject(InvestigationStore);
+  private readonly drawer = inject(CitationDrawerService);
   readonly evidenceTabs = EVIDENCE_TABS;
+  readonly lookupError = signal<string | null>(null);
 
   /** Manual tab when chat is not steering the stage. */
-  private readonly manualTab = signal<EvidenceStageTab>('brief');
+  private readonly manualTab = signal<EvidenceStageTab>('summary');
   /** True while the user is on a dedicated FR panel tab. */
   private readonly inspectingDetail = signal(false);
   readonly briefHighlightToken = signal(0);
@@ -66,10 +76,6 @@ export class WorkspacePage implements OnInit {
   );
 
   readonly activeEvidenceTab = computed<EvidenceStageTab>(() => {
-    const maximized = this.investigations.maximizedPanel();
-    if (maximized) {
-      return maximized;
-    }
     // Prefer chat/citation navigation immediately (don't wait for the sync effect).
     const focus = this.investigations.panelFocus();
     const fromFocus = evidenceTabForFocus(focus);
@@ -135,29 +141,27 @@ export class WorkspacePage implements OnInit {
     }
   }
 
+  lookUpEvent(submit: Event, input: HTMLInputElement): void {
+    submit.preventDefault();
+    const eventId = normalizeEventId(input.value);
+    if (!eventId) {
+      this.lookupError.set('Enter an event ID such as EVT-0206.');
+      return;
+    }
+    input.value = eventId;
+    this.drawer.lookUp(eventId);
+  }
+
   selectEvidenceTab(tab: EvidenceStageTab): void {
-    const wasMaximized = !!this.investigations.maximizedPanel();
     this.manualTab.set(tab);
     this.inspectingDetail.set(tab !== 'brief');
     // Manual tab picks clear chat steering so the next chat click can re-fire.
     this.investigations.clearChatPanelFocus();
-    if (tab === 'brief') {
+    if (tab === 'brief' || tab === 'summary' || tab === 'logs') {
       this.briefHighlightSection.set(null);
     } else {
       this.investigations.setPanelFocus(tab as Exclude<PanelFocus, null>);
     }
-    if (wasMaximized) {
-      this.investigations.restorePanels();
-      this.investigations.toggleMaximize(tab);
-    }
-  }
-
-  toggleMaximize(panel: EvidenceStageTab): void {
-    this.investigations.toggleMaximize(panel);
-  }
-
-  isMaximized(panel: EvidenceStageTab): boolean {
-    return this.investigations.maximizedPanel() === panel;
   }
 
   isActiveTab(panel: EvidenceStageTab): boolean {

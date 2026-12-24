@@ -5,7 +5,7 @@
 | Path | Purpose |
 |------|---------|
 | `origins.json` | Expected origin mixes / rules for the original pack investigation |
-| `incidents/main.json` | Reconstruction floors for the single original-pack investigation |
+| `incidents/main.json` | Expected attack events, hosts, accounts and exfiltration status, plus reconstruction floors |
 | `appendix_a/` | Ten Appendix A questions × role expectations |
 
 Do not copy golden answers into prompts, LangSmith metadata, or API payloads.

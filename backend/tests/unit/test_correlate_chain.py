@@ -10,7 +10,7 @@ from sentinel_brief.attack.catalogue import (
     reset_attack_catalogue_cache,
 )
 from sentinel_brief.attack.map_findings import techniques_for_event
-from sentinel_brief.attack.patterns import get_pattern_pack, reset_pattern_pack_cache
+from sentinel_brief.attack.patterns import reset_event_aliases_cache
 from sentinel_brief.correlate.chain import correlate_chain
 from sentinel_brief.correlate.gaps import detect_coverage_gaps
 from sentinel_brief.correlate.seeds import detect_seeds
@@ -21,7 +21,7 @@ from sentinel_brief.packs import load_pack_by_name
 
 def setup_module() -> None:
     reset_attack_catalogue_cache()
-    reset_pattern_pack_cache()
+    reset_event_aliases_cache()
 
 
 def test_catalogue_contains_enterprise_techniques() -> None:
@@ -125,18 +125,6 @@ def _event(
         event_name=event_name,
         raw_fields=dict(fields),
     )
-
-
-def test_pattern_pack_cites_known_sources() -> None:
-    pack = get_pattern_pack()
-    assert pack.version
-    assert pack.sources
-    for rule in pack.rules.values():
-        assert rule.sources
-        assert all(source_id in pack.sources for source_id in rule.sources)
-    for name, row in pack.indicators.items():
-        assert row.get("sources"), name
-        assert all(source_id in pack.sources for source_id in row["sources"])
 
 
 def test_expanded_office_and_alias_events_are_seeds() -> None:

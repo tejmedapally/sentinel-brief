@@ -6,8 +6,9 @@ import re
 from collections.abc import Sequence
 
 from sentinel_brief.attack.catalogue import AttackCatalogue, get_attack_catalogue
+from sentinel_brief.guardrails.exfiltration import overclaims_exfiltration
 from sentinel_brief.ingest import EvidencePack
-from sentinel_brief.models import Incident
+from sentinel_brief.models import Incident, OverviewPoint
 
 _INLINE_EVENT_RE = re.compile(r"\bEVT-\d+\b")
 _INLINE_TECH_RE = re.compile(r"\bT\d{4}(?:\.\d{3})?\b")
@@ -15,6 +16,13 @@ _INLINE_TECH_RE = re.compile(r"\bT\d{4}(?:\.\d{3})?\b")
 
 class DossierVerifyError(ValueError):
     """Raised when the investigation dossier cites missing or invented evidence."""
+
+
+def _overview_points(incident: Incident) -> list[OverviewPoint]:
+    view = incident.overview
+    if view is None:
+        return []
+    return [*view.severity_reasons, *view.actions, *view.decisions, *view.open_questions]
 
 
 def _walk_texts(incident: Incident) -> list[str]:
@@ -28,6 +36,8 @@ def _walk_texts(incident: Incident) -> list[str]:
         texts.append(finding.confidence_reason)
     for gap in incident.gaps:
         texts.append(gap.description)
+    for point in _overview_points(incident):
+        texts.extend((point.title, point.detail))
     return [text for text in texts if text]
 
 
@@ -60,6 +70,10 @@ def verify_dossier(
                     )
         for item in incident.blast_radius:
             citations.extend(item.citations)
+        if incident.exfiltration is not None:
+            citations.extend(incident.exfiltration.citations)
+        for point in _overview_points(incident):
+            citations.extend(point.citations)
 
         for cite in citations:
             if cite.ref_type.value != "event" or cite.ref_id not in event_ids:
@@ -80,24 +94,14 @@ def verify_dossier(
                         f"Dossier prose cites {tid}, which is not in the local ATT&CK catalogue"
                     )
 
-        gap_ids = {gap.gap_id for gap in incident.gaps}
-        if "GAP-EXFIL-EGRESS" in gap_ids:
-            for entry in incident.timeline:
-                if entry.phase.value != "exfiltration":
-                    continue
-                blob = f"{entry.summary} {entry.executive_summary}".lower()
-                claims_confirmed = "confirm" in blob and "exfil" in blob
-                has_disclaimer = any(
-                    token in blob
-                    for token in (
-                        "cannot confirm",
-                        "not confirmed",
-                        "unconfirmed",
-                        "gap",
-                        "no matching",
-                    )
-                )
-                if claims_confirmed and not has_disclaimer:
-                    raise DossierVerifyError(
-                        "Dossier claims confirmed exfiltration without the egress gap disclaimer"
-                    )
+        claims = [incident.summary]
+        claims.extend(
+            f"{entry.summary} {entry.executive_summary}"
+            for entry in incident.timeline
+            if entry.phase.value == "exfiltration"
+        )
+        claims.extend(finding.summary for finding in incident.findings)
+        if any(overclaims_exfiltration(text, incident) for text in claims):
+            raise DossierVerifyError(
+                "Dossier claims confirmed exfiltration, but the assessed status is not confirmed"
+            )

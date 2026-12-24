@@ -32,6 +32,53 @@ export interface ResolvedCitationDto {
   event: EvidenceEventDto | null;
 }
 
+export interface DetectionDto {
+  event_id: string;
+  detector: 'sigmahq' | 'custom' | 'outlier';
+  rule_id: string;
+  title: string;
+  level: string;
+  technique_id?: string | null;
+  author?: string | null;
+  seed: boolean;
+  score?: number | null;
+  reasons: string[];
+  outlier_status?: 'corroborated' | 'demoted' | null;
+}
+
+export interface EventLookupDto {
+  event: EvidenceEventDto;
+  in_incident: boolean;
+  phase: string | null;
+  detections: DetectionDto[];
+}
+
+export type LogStatus = 'linked' | 'flagged' | 'clear';
+
+export interface LogEventDto {
+  event_id: string;
+  timestamp: string;
+  source_type: string;
+  event_name: string;
+  host: string;
+  account: string;
+  detail: string;
+  status: LogStatus;
+  phase: string | null;
+  search: string;
+}
+
+export interface LogListDto {
+  events: LogEventDto[];
+  counts: { total: number; linked: number; flagged: number; clear: number };
+}
+
+export interface ExfiltrationDto {
+  status: 'confirmed' | 'logged_uncorroborated' | 'not_observed';
+  reason: string;
+  citations: Citation[];
+}
+
 export type PanelFocus =
   | 'timeline'
   | 'blast_radius'
@@ -121,6 +168,28 @@ export interface CoverageGapDto {
   limits_confidence_for?: string[];
 }
 
+export interface OverviewPointDto {
+  title: string;
+  detail: string;
+  citations: Citation[];
+}
+
+export interface IncidentOverviewDto {
+  severity: 'critical' | 'high' | 'medium' | 'low';
+  severity_reasons: OverviewPointDto[];
+  headline: string;
+  events_total: number;
+  events_linked: number;
+  events_flagged_unlinked: number;
+  sources: { source_type: string; total: number; linked: number }[];
+  first_seen: string;
+  last_seen: string;
+  data_uploaded?: string | null;
+  actions: OverviewPointDto[];
+  decisions: OverviewPointDto[];
+  open_questions: OverviewPointDto[];
+}
+
 export interface IncidentDto {
   incident_id: string;
   title: string;
@@ -132,6 +201,8 @@ export interface IncidentDto {
   timeline: TimelineEntryDto[];
   blast_radius?: BlastRadiusItemDto[];
   gaps?: CoverageGapDto[];
+  exfiltration?: ExfiltrationDto | null;
+  overview?: IncidentOverviewDto | null;
 }
 
 export interface InvestigationState {
@@ -142,6 +213,7 @@ export interface InvestigationState {
   built_at: string;
   active_incident_id?: string | null;
   attack_catalogue_version: string;
+  detections?: DetectionDto[];
   incidents: IncidentDto[];
   workflow_trace?: WorkflowTraceStep[];
 }

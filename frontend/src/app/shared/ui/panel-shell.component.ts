@@ -1,30 +1,15 @@
-import { Component, input, output } from '@angular/core';
+import { Component, input } from '@angular/core';
 
-import type { PanelFocus } from '../api';
-
-/** Shared dashboard panel chrome with maximize/restore (FR-022 / T048). */
+/** Shared panel frame. The selected tab names the panel, so there is no header. */
 @Component({
   selector: 'app-panel-shell',
   template: `
     <section
       class="panel"
-      [class.panel--maximized]="maximized()"
       [class.panel--compact]="compact()"
       [class.panel--lock-body]="!scrollBody()"
-      [attr.aria-labelledby]="headingId"
+      [attr.aria-label]="title()"
     >
-      <header class="panel__header">
-        <h2 class="panel__title" [id]="headingId">{{ title() }}</h2>
-        <button
-          type="button"
-          class="panel__max"
-          (click)="maximizeToggle.emit()"
-          [attr.aria-pressed]="maximized()"
-          [attr.aria-label]="maximized() ? 'Restore panel' : 'Maximize panel'"
-        >
-          {{ maximized() ? 'Restore' : 'Maximize' }}
-        </button>
-      </header>
       <div class="panel__body">
         <ng-content />
       </div>
@@ -46,43 +31,8 @@ import type { PanelFocus } from '../api';
       border-radius: var(--sb-radius);
       overflow: hidden;
     }
-    .panel--maximized {
-      min-height: 100%;
-    }
     .panel--compact .panel__body {
       font-size: 0.86rem;
-    }
-    .panel__header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--sb-space-2);
-      padding: var(--sb-space-2) var(--sb-space-3);
-      border-bottom: 1px solid color-mix(in srgb, var(--sb-color-text) 10%, transparent);
-    }
-    .panel__title {
-      margin: 0;
-      font-family: var(--sb-font-display);
-      font-size: 0.8rem;
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-    }
-    .panel__max {
-      padding: 0.25rem 0.55rem;
-      border-radius: var(--sb-radius);
-      border: 1px solid color-mix(in srgb, var(--sb-color-text) 22%, transparent);
-      background: transparent;
-      color: inherit;
-      font: inherit;
-      font-size: 0.72rem;
-      letter-spacing: 0.03em;
-      text-transform: uppercase;
-      cursor: pointer;
-    }
-    .panel__max:hover {
-      border-color: var(--sb-color-accent);
-      color: var(--sb-color-accent);
     }
     .panel__body {
       flex: 1;
@@ -97,16 +47,9 @@ import type { PanelFocus } from '../api';
   `,
 })
 export class PanelShellComponent {
+  /** Read out by screen readers. */
   readonly title = input.required<string>();
-  readonly panelId = input<Exclude<PanelFocus, null> | 'brief' | null>(null);
-  readonly maximized = input(false);
   readonly compact = input(false);
   /** When false, panel body does not scroll; child manages scroll regions. */
   readonly scrollBody = input(true);
-  readonly maximizeToggle = output<void>();
-
-  get headingId(): string {
-    const id = this.panelId() ?? this.title();
-    return `panel-${String(id).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
-  }
 }

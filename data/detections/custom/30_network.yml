@@ -1,0 +1,250 @@
+# `dst_is_external` is computed from the pack's own `known_internal_subnets`.
+title: Outbound connection to an external host
+id: 5b1e0c10-0003-4a10-9a01-000000000001
+name: external-connection
+status: test
+description: Base rule for repeated-beacon. It never reports a hit on its own.
+references:
+  - https://attack.mitre.org/techniques/T1071/
+logsource:
+  category: firewall
+detection:
+  selection:
+    dst_is_external: 'true'
+  condition: selection
+level: informational
+custom:
+  base: true
+---
+title: Repeated connections to one external host
+id: 5b1e0c10-0003-4a10-9a01-000000000002
+name: repeated-beacon
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1071/
+correlation:
+  type: event_count
+  rules:
+    - external-connection
+  group-by:
+    - src_ip
+    - dst_ip
+    - dst_port
+  timespan: 1h
+  condition:
+    gte: 2
+level: medium
+tags:
+  - attack.command-and-control
+  - attack.t1071
+custom:
+  seed: true
+  evidencing: inferred
+---
+title: External HTTPS connection
+id: 5b1e0c10-0003-4a10-9a01-000000000003
+name: external-web-c2
+status: test
+description: Context only. One HTTPS connection is not evidence of command and control.
+references:
+  - https://attack.mitre.org/techniques/T1071/001/
+logsource:
+  category: firewall
+detection:
+  selection:
+    dst_is_external: 'true'
+    dst_port: 443
+  condition: selection
+level: low
+tags:
+  - attack.command-and-control
+  - attack.t1071.001
+custom:
+  seed: false
+  evidencing: inferred
+---
+title: External connection on another port
+id: 5b1e0c10-0003-4a10-9a01-000000000004
+name: external-c2
+status: test
+description: Context only.
+references:
+  - https://attack.mitre.org/techniques/T1071/
+logsource:
+  category: firewall
+detection:
+  selection:
+    dst_is_external: 'true'
+  filter_https:
+    dst_port: 443
+  condition: selection and not filter_https
+level: low
+tags:
+  - attack.command-and-control
+  - attack.t1071
+custom:
+  seed: false
+  evidencing: inferred
+---
+title: Large transfer to an external host
+id: 5b1e0c10-0003-4a10-9a01-000000000005
+name: large-external-transfer
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1048/
+logsource:
+  category: firewall
+detection:
+  selection:
+    dst_is_external: 'true'
+    bytes_sent|gte: 10000000
+  condition: selection
+level: high
+tags:
+  - attack.exfiltration
+  - attack.t1048
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Internal connection to a remote administration port
+id: 5b1e0c10-0003-4a10-9a01-000000000006
+name: lateral-remote-service
+status: test
+description: Context only. Internal administration traffic is normal by itself.
+references:
+  - https://attack.mitre.org/techniques/T1021/
+  - https://www.iana.org/assignments/service-names-port-numbers
+logsource:
+  category: firewall
+detection:
+  selection:
+    dst_is_external: 'false'
+    dst_port:
+      - 22
+      - 23
+      - 135
+      - 139
+      - 445
+      - 3389
+      - 5985
+      - 5986
+  condition: selection
+level: low
+tags:
+  - attack.lateral-movement
+  - attack.t1021
+custom:
+  seed: false
+  evidencing: direct
+---
+title: Internal SMB connection
+id: 5b1e0c10-0003-4a10-9a01-000000000007
+name: smb-admin-share
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1021/002/
+logsource:
+  category: firewall
+detection:
+  selection:
+    dst_is_external: 'false'
+    dst_port:
+      - 139
+      - 445
+  condition: selection
+level: low
+tags:
+  - attack.lateral-movement
+  - attack.t1021.002
+custom:
+  seed: false
+  evidencing: direct
+---
+title: Possible tool transfer over SMB
+id: 5b1e0c10-0003-4a10-9a01-000000000008
+name: lateral-tool-transfer
+status: experimental
+references:
+  - https://attack.mitre.org/techniques/T1570/
+logsource:
+  category: firewall
+detection:
+  selection:
+    dst_is_external: 'false'
+    dst_port:
+      - 139
+      - 445
+  condition: selection
+level: low
+tags:
+  - attack.lateral-movement
+  - attack.t1570
+custom:
+  seed: false
+  evidencing: inferred
+---
+title: Internal RDP connection
+id: 5b1e0c10-0003-4a10-9a01-000000000009
+name: rdp-remote-service
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1021/001/
+logsource:
+  category: firewall
+detection:
+  selection:
+    dst_is_external: 'false'
+    dst_port: 3389
+  condition: selection
+level: low
+tags:
+  - attack.lateral-movement
+  - attack.t1021.001
+custom:
+  seed: false
+  evidencing: direct
+---
+title: Internal SSH connection
+id: 5b1e0c10-0003-4a10-9a01-000000000010
+name: ssh-remote-service
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1021/004/
+logsource:
+  category: firewall
+detection:
+  selection:
+    dst_is_external: 'false'
+    dst_port: 22
+  condition: selection
+level: low
+tags:
+  - attack.lateral-movement
+  - attack.t1021.004
+custom:
+  seed: false
+  evidencing: direct
+---
+title: Internal WinRM connection
+id: 5b1e0c10-0003-4a10-9a01-000000000011
+name: winrm-remote-service
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1021/006/
+logsource:
+  category: firewall
+detection:
+  selection:
+    dst_is_external: 'false'
+    dst_port:
+      - 5985
+      - 5986
+  condition: selection
+level: low
+tags:
+  - attack.lateral-movement
+  - attack.t1021.006
+custom:
+  seed: false
+  evidencing: direct

@@ -30,6 +30,7 @@ from sentinel_brief.guardrails.citations import (
     CitationVerifyError,
     verify_assistant_citations,
 )
+from sentinel_brief.guardrails.exfiltration import overclaims_exfiltration
 from sentinel_brief.guardrails.tool_guards import sanitize_tool_payload
 from sentinel_brief.mcp_evidence.store import get_evidence_pack
 from sentinel_brief.models import (
@@ -434,28 +435,10 @@ def _node_verify(state: ChatGraphState) -> ChatGraphState:
             message=message,
         )
         incident = next((item for item in inv.incidents if item.incident_id == incident_id), None)
-        if incident is not None:
-            gap_ids = {gap.gap_id for gap in incident.gaps}
-            blob = message.lower()
-            has_disclaimer = any(
-                token in blob
-                for token in (
-                    "cannot confirm",
-                    "not confirmed",
-                    "unconfirmed",
-                    "gap",
-                    "no matching",
-                )
+        if incident is not None and overclaims_exfiltration(message, incident):
+            raise CitationVerifyError(
+                "Answer claims confirmed exfiltration, but the assessed status is not confirmed"
             )
-            if (
-                "GAP-EXFIL-EGRESS" in gap_ids
-                and "confirm" in blob
-                and "exfil" in blob
-                and not has_disclaimer
-            ):
-                raise CitationVerifyError(
-                    "Answer claims confirmed exfiltration without the egress gap disclaimer"
-                )
     except CitationVerifyError as exc:
         return _fail_or_retry(str(exc))
 

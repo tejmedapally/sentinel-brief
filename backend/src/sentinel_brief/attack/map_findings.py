@@ -8,6 +8,7 @@ from typing import Any
 from sentinel_brief.attack.behaviors import match_behaviors
 from sentinel_brief.attack.catalogue import AttackCatalogue, get_attack_catalogue
 from sentinel_brief.correlate.entities import parse_networks
+from sentinel_brief.detect.hits import HitIndex
 from sentinel_brief.models import (
     AttackTechniqueRef,
     CitationRefType,
@@ -22,11 +23,12 @@ def techniques_for_event(
     catalogue: AttackCatalogue,
     *,
     metadata: dict[str, Any] | None = None,
+    hits: HitIndex | None = None,
 ) -> list[AttackTechniqueRef]:
     networks = parse_networks((metadata or {}).get("known_internal_subnets"))
     refs: list[AttackTechniqueRef] = []
     seen: set[str] = set()
-    for hit in match_behaviors(event, networks=networks):
+    for hit in match_behaviors(event, networks=networks, hits=hits):
         if hit.technique_id in seen:
             continue
         rec = catalogue.get(hit.technique_id)
@@ -49,6 +51,7 @@ def map_techniques_onto_findings(
     *,
     catalogue: AttackCatalogue | None = None,
     metadata: dict[str, Any] | None = None,
+    hits: HitIndex | None = None,
 ) -> list[Finding]:
     """
     Attach attack_techniques to each finding from cited events (deterministic).
@@ -68,7 +71,7 @@ def map_techniques_onto_findings(
             ev = events_by_id.get(eid)
             if ev is None:
                 continue
-            for ref in techniques_for_event(ev, cat, metadata=metadata):
+            for ref in techniques_for_event(ev, cat, metadata=metadata, hits=hits):
                 if ref.technique_id in seen:
                     continue
                 seen.add(ref.technique_id)

@@ -1,9 +1,7 @@
 <div
   class="workspace"
   [class.workspace--compact]="compactDensity()"
-  [class.workspace--building]="investigations.status() === 'building'"
-  [class.workspace--stage-max]="!!investigations.maximizedPanel()"
->
+  [class.workspace--building]="investigations.status() === 'building'">
   <header class="workspace__chrome">
     <div class="workspace__brand">
       <img
@@ -92,9 +90,7 @@
 
     <section
       class="workspace__stage"
-      aria-label="Evidence"
-      [class.workspace__stage--maximized]="!!investigations.maximizedPanel()"
-    >
+      aria-label="Evidence"    >
       <div class="workspace__stage-bar">
         <div class="workspace__tabs" role="tablist" aria-label="Evidence panels">
           @for (tab of evidenceTabs; track tab.id) {
@@ -110,9 +106,38 @@
             </button>
           }
         </div>
+        <form class="workspace__lookup" role="search" (submit)="lookUpEvent($event, lookupInput)">
+          <label class="workspace__lookup-label" for="event-lookup">Look up event</label>
+          <input
+            #lookupInput
+            id="event-lookup"
+            class="workspace__lookup-input"
+            type="text"
+            placeholder="EVT-0206"
+            autocomplete="off"
+            spellcheck="false"
+            [attr.aria-invalid]="lookupError() ? 'true' : null"
+            [attr.aria-describedby]="lookupError() ? 'event-lookup-error' : null"
+            (input)="lookupError.set(null)"
+          />
+          <button type="submit" class="workspace__lookup-button">Open</button>
+          @if (lookupError(); as err) {
+            <span id="event-lookup-error" class="workspace__lookup-error" role="alert">{{
+              err
+            }}</span>
+          }
+        </form>
       </div>
 
       <div class="workspace__panel-host">
+        @if (isActiveTab('summary')) {
+          <app-summary-panel
+            [status]="investigations.status()"
+            [incident]="investigations.activeIncident()"
+            [leadership]="compactDensity()"
+            (openTab)="selectEvidenceTab($event)"
+          />
+        }
         @if (isActiveTab('brief')) {
           <app-attack-brief
             [status]="investigations.status()"
@@ -120,41 +145,38 @@
             [findings]="investigations.findings()"
             [blast]="investigations.blastRadius()"
             [gaps]="investigations.gaps()"
+            [exfiltration]="investigations.activeIncident()?.exfiltration ?? null"
             [incidentTitle]="briefIncidentTitle()"
+            [summary]="investigations.activeIncident()?.summary ?? null"
             [windowLabel]="briefWindowLabel()"
             [highlightSection]="briefHighlightSection()"
             [highlightToken]="briefHighlightToken()"
-            [maximized]="isMaximized('brief')"
             [compact]="compactDensity()"
-            (maximizeToggle)="toggleMaximize('brief')"
           />
         }
         @if (isActiveTab('blast_radius')) {
           <app-blast-panel
             [status]="investigations.status()"
             [items]="investigations.blastRadius()"
-            [maximized]="isMaximized('blast_radius')"
             [compact]="compactDensity()"
-            (maximizeToggle)="toggleMaximize('blast_radius')"
           />
         }
         @if (isActiveTab('attack')) {
           <app-attack-panel
             [status]="investigations.status()"
             [findings]="investigations.findings()"
-            [maximized]="isMaximized('attack')"
             [compact]="compactDensity()"
-            (maximizeToggle)="toggleMaximize('attack')"
           />
         }
         @if (isActiveTab('gaps')) {
           <app-gaps-panel
             [status]="investigations.status()"
             [gaps]="investigations.gaps()"
-            [maximized]="isMaximized('gaps')"
             [compact]="compactDensity()"
-            (maximizeToggle)="toggleMaximize('gaps')"
           />
+        }
+        @if (isActiveTab('logs')) {
+          <app-logs-panel [status]="investigations.status()" />
         }
       </div>
     </section>

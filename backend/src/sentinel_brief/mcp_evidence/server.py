@@ -51,7 +51,7 @@ def get_event(event_id: str) -> dict[str, Any]:
 
 @mcp.tool(
     name="lookup_attack_technique",
-    description="Look up a MITRE ATT&CK technique ID (e.g. T1059.001) in the bundled local STIX catalogue.",
+    description="Look up a MITRE ATT&CK technique ID (e.g. T1059.001) in the local ATT&CK index, with tactics and a short description.",
 )
 def lookup_attack_technique(technique_id: str) -> dict[str, Any]:
     return evidence_tools.lookup_attack_technique(technique_id=technique_id)

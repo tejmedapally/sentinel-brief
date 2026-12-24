@@ -1,4 +1,4 @@
-/** Bundled MITRE ATT&CK technique metadata (mirrors data/attack/techniques.json). */
+/** Bundled MITRE ATT&CK technique metadata (a subset of data/attack/attack_index.json). */
 
 export interface AttackTechniqueMeta {
   technique_id: string;

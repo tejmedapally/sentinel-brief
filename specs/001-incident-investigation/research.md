@@ -23,10 +23,10 @@ All Technical Context items resolved against Constitution v2.1.0, engineering st
 ## Decision: Agent runtime = Dual LangGraph workflows (two-phase investigation + chat)
 
 - **Rationale**: Constitution 2.1.0 requires inspectable Phase 1 compilation and Phase 2 Q&A, LangSmith tracing, and fail-closed verification.
-  - `agents/investigation_graph.py`: `ingest_sanitize → parse_normalize → correlate → blast_gaps → enrich_attack → synthesize_dossier → verify_dossier → persist`. Event IDs, citations, phases, and Sigma technique IDs stay deterministic. A bounded LLM may propose extra catalogue IDs through local STIX lookup and may rewrite dossier narrative; the verifier retries synthesis at most twice, then falls back to the deterministic dossier.
+  - `agents/investigation_graph.py`: `ingest_sanitize → parse_normalize → [detect_sigmahq | detect_custom | detect_outliers] → correlate → blast_gaps → enrich_attack → synthesize_dossier → verify_dossier → persist`. Event IDs, citations, phases, and Sigma technique IDs stay deterministic. An LLM may rewrite the summary and descriptions only; the verifier retries synthesis at most twice, then falls back to the deterministic dossier.
   - `agents/graph.py`: `hydrate → route → [retrieve if drill-down] → synthesise → verify`. High-level queries skip tools. Drill-down may call read-only MCP tools. Verifier validates structured `citations` and inline `EVT-*` / mapped `T####(.###)` references. Invented `ALT-*` IDs fail closed. After verification, `brief_answer.py` returns a concise question-specific cited brief.
 - **Model pins (resolved)**: `BEDROCK_MODEL_ID_NARRATE=us.anthropic.claude-sonnet-4-6` and `BEDROCK_MODEL_ID_LIGHT=us.anthropic.claude-haiku-4-5-20251001-v1:0` in `config.py` (default region `us-east-1`, US inference profiles).
-- **Alternatives considered**: Zero-LLM investigation build (rejected once the two-phase production plan required bounded STIX proposals and cited dossier synthesis); placing the LLM in correlation/blast (rejected — IDs and blast radius stay deterministic); single-pass verifier without self-correction retry (upgraded to bounded retries before fail-closed).
+- **Alternatives considered**: Zero-LLM investigation build (rejected once the two-phase production plan required cited dossier synthesis); placing the LLM in correlation/blast (rejected — IDs and blast radius stay deterministic); single-pass verifier without self-correction retry (upgraded to bounded retries before fail-closed).
 
 ## Decision: MCP in-process evidence server
 
@@ -35,14 +35,14 @@ All Technical Context items resolved against Constitution v2.1.0, engineering st
 
 ## Decision: Correlation & executive phase summaries = deterministic Python
 
-- **Rationale**: Constitution III — ingest, CanonicalEvent parse, NetworkX correlation, timeline phase bucketing (`assign_phase`), origin classification, blast radius, gap detection, and Sigma ATT&CK mapping run in deterministic Python. A bounded LLM may only propose extra catalogue-validated IDs and rewrite narrative fields.
+- **Rationale**: Constitution III — ingest, CanonicalEvent parse, NetworkX correlation, timeline phase bucketing (`assign_phase`), origin classification, blast radius, gap detection, and Sigma ATT&CK mapping run in deterministic Python. An LLM may only rewrite narrative fields.
 - **Executive summaries (post-implementation)**: `TimelineEntry.executive_summary` is generated deterministically in `correlate/timeline.py` from the same cited facts and process-lineage hints (no LLM). CISO compact Brief uses `executive_summary` + deterministic situation lead (surfacing `GAP-INITIAL-ACCESS` fail-closed); SOC analyst view uses dense technical `summary` + inline SIEM fields.
 - **Incident split**: Heuristics from host/account/time clusters + alert scenario linkage; golden eval validates separation of `main` vs `SCN-2026-0611-002` vs `SCN-2026-0612-003`.
 - **Alternatives considered**: LLM clustering or LLM-rewritten timeline cards (non-reproducible, latency/cost overhead, hallucination risk).
 
 ## Decision: ATT&CK = bundled versioned catalogue + refresh script
 
-- **Rationale**: Constitution — local versioned catalogue under `data/attack/` (`techniques.json` + `version.json`, currently `17.1-curated-demo`); refreshable via `backend/scripts/refresh_attack.py`.
+- **Rationale**: Constitution — local versioned catalogue under `data/attack/` (`attack_index.json`); refreshable via `backend/scripts/refresh_attack.py`.
 - **Prompting**: Never inject full STIX; narrator receives only techniques already mapped onto active incident findings.
 
 ## Decision: Enrichment = auto on gaps + user disclosure notice

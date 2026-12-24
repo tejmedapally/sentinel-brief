@@ -1,0 +1,184 @@
+{
+  "version": "2026-12-23",
+  "sources": {
+    "attack-t1003.001": {
+      "name": "MITRE ATT&CK T1003.001 LSASS Memory",
+      "url": "https://attack.mitre.org/techniques/T1003/001/",
+      "kind": "technique"
+    },
+    "attack-t1530": {
+      "name": "MITRE ATT&CK T1530 Data from Cloud Storage",
+      "url": "https://attack.mitre.org/techniques/T1530/",
+      "kind": "technique"
+    },
+    "attack-t1567.002": {
+      "name": "MITRE ATT&CK T1567.002 Exfiltration to Cloud Storage",
+      "url": "https://attack.mitre.org/techniques/T1567/002/",
+      "kind": "technique"
+    },
+    "sigma-office-child": {
+      "name": "SigmaHQ Suspicious Microsoft Office Child Process",
+      "url": "https://github.com/SigmaHQ/sigma/blob/master/rules/windows/process_creation/proc_creation_win_office_susp_child_processes.yml",
+      "kind": "detection-rule"
+    },
+    "microsoft-4624": {
+      "name": "Microsoft Windows Security Event 4624 logon types",
+      "url": "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4624",
+      "kind": "vendor-schema"
+    },
+    "iana-ports": {
+      "name": "IANA Service Name and Transport Protocol Port Number Registry",
+      "url": "https://www.iana.org/assignments/service-names-port-numbers",
+      "kind": "protocol-registry"
+    },
+    "sentinel-schema": {
+      "name": "Sentinel Brief SIEM field and event-name contract",
+      "url": "data/siem_logs.json",
+      "kind": "local-schema"
+    }
+  },
+  "event_aliases": {
+    "process_start": {
+      "sources": [
+        "sentinel-schema",
+        "sigma-office-child"
+      ],
+      "values": [
+        "process_create",
+        "process_started",
+        "process_start",
+        "createprocess",
+        "sysmon_1",
+        "eventid_1"
+      ]
+    },
+    "process_access": {
+      "sources": [
+        "sentinel-schema",
+        "attack-t1003.001"
+      ],
+      "values": [
+        "process_access",
+        "process_accessed",
+        "openprocess"
+      ]
+    },
+    "file_create": {
+      "sources": [
+        "sentinel-schema"
+      ],
+      "values": [
+        "file_create",
+        "file_created",
+        "file_write"
+      ]
+    },
+    "file_delete": {
+      "sources": [
+        "sentinel-schema"
+      ],
+      "values": [
+        "file_delete",
+        "file_deleted"
+      ]
+    },
+    "service_create": {
+      "sources": [
+        "sentinel-schema"
+      ],
+      "values": [
+        "service_create",
+        "service_created",
+        "service_install"
+      ]
+    },
+    "service_delete": {
+      "sources": [
+        "sentinel-schema"
+      ],
+      "values": [
+        "service_delete",
+        "service_deleted"
+      ]
+    },
+    "network_flow": {
+      "sources": [
+        "sentinel-schema",
+        "iana-ports"
+      ],
+      "values": [
+        "network_connection",
+        "network_flow",
+        "flow",
+        "netflow",
+        "connection"
+      ]
+    },
+    "auth_success": {
+      "sources": [
+        "sentinel-schema",
+        "microsoft-4624"
+      ],
+      "values": [
+        "user_logon",
+        "login",
+        "logon",
+        "authentication_success"
+      ]
+    },
+    "auth_failure": {
+      "sources": [
+        "sentinel-schema",
+        "microsoft-4624"
+      ],
+      "values": [
+        "failed_logon",
+        "logon_failure",
+        "authentication_failure"
+      ]
+    },
+    "auth_logoff": {
+      "sources": [
+        "sentinel-schema"
+      ],
+      "values": [
+        "user_logoff",
+        "logoff",
+        "logout"
+      ]
+    },
+    "cloud_upload": {
+      "sources": [
+        "sentinel-schema",
+        "attack-t1567.002"
+      ],
+      "values": [
+        "file_upload",
+        "object_put",
+        "putobject"
+      ]
+    },
+    "cloud_download": {
+      "sources": [
+        "sentinel-schema",
+        "attack-t1530"
+      ],
+      "values": [
+        "file_download",
+        "file_view",
+        "object_get",
+        "getobject"
+      ]
+    },
+    "cloud_share": {
+      "sources": [
+        "sentinel-schema",
+        "attack-t1567.002"
+      ],
+      "values": [
+        "file_share",
+        "object_share"
+      ]
+    }
+  }
+}

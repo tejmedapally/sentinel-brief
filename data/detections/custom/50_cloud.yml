@@ -1,0 +1,117 @@
+title: Upload to a bucket outside the organisation
+id: 5b1e0c10-0005-4a10-9a01-000000000001
+name: external-cloud-upload
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1567/002/
+logsource:
+  product: sentinel
+  service: cloud_upload
+detection:
+  selection:
+    bucket_owner: external
+  condition: selection
+level: high
+tags:
+  - attack.exfiltration
+  - attack.t1567.002
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Cloud upload by a script or command-line client
+id: 5b1e0c10-0005-4a10-9a01-000000000002
+name: scripted-cloud-upload
+status: test
+description: >
+  Supporting signal without an ATT&CK tag. Staff normally upload through the
+  sync client, but a scripted upload to an approved bucket is not exfiltration.
+references:
+  - https://attack.mitre.org/techniques/T1567/002/
+logsource:
+  product: sentinel
+  service: cloud_upload
+detection:
+  selection:
+    user_agent|contains:
+      - 'python-requests'
+      - 'curl/'
+      - 'wget/'
+      - 'rclone'
+      - 'powershell'
+      - 'go-http-client'
+  condition: selection
+level: medium
+custom:
+  seed: false
+  evidencing: inferred
+---
+title: Cloud file shared outside the organisation
+id: 5b1e0c10-0005-4a10-9a01-000000000003
+name: external-cloud-share
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1567/002/
+logsource:
+  product: sentinel
+  service: cloud_share
+detection:
+  external:
+    bucket_owner: external
+  open_action:
+    action|contains:
+      - 'public'
+      - 'anonymous'
+  open_permission:
+    permission|contains:
+      - 'public'
+      - 'anonymous'
+  condition: external or 1 of open_*
+level: high
+tags:
+  - attack.exfiltration
+  - attack.t1567.002
+custom:
+  seed: true
+  evidencing: direct
+---
+title: Cloud file read
+id: 5b1e0c10-0005-4a10-9a01-000000000004
+name: cloud-download
+status: test
+description: Base rule for cloud-mass-access. It never reports a hit on its own.
+references:
+  - https://attack.mitre.org/techniques/T1530/
+logsource:
+  product: sentinel
+  service: cloud_download
+detection:
+  selection:
+    event_name|exists: true
+  condition: selection
+level: informational
+custom:
+  base: true
+---
+title: One account read many cloud files
+id: 5b1e0c10-0005-4a10-9a01-000000000005
+name: cloud-mass-access
+status: test
+references:
+  - https://attack.mitre.org/techniques/T1530/
+correlation:
+  type: event_count
+  rules:
+    - cloud-download
+  group-by:
+    - User
+  timespan: 1h
+  condition:
+    gte: 8
+level: medium
+tags:
+  - attack.collection
+  - attack.t1530
+custom:
+  seed: true
+  evidencing: direct

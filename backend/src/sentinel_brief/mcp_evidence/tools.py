@@ -8,7 +8,6 @@ from typing import Any
 from langsmith import traceable
 
 from sentinel_brief.attack.catalogue import get_attack_catalogue
-from sentinel_brief.attack.stix_lookup import lookup_stix_technique
 from sentinel_brief.correlate.entities import event_hosts, event_users
 from sentinel_brief.correlate.graph import build_entity_graph, graph_slice
 from sentinel_brief.ingest import EvidencePack
@@ -131,20 +130,22 @@ def get_event(
 
 @traceable(name="mcp_lookup_attack_technique", run_type="tool")
 def lookup_attack_technique(*, technique_id: str) -> dict[str, Any]:
-    """Look up a MITRE ATT&CK technique in the bundled local STIX catalogue."""
+    """Look up a MITRE ATT&CK technique in the local ATT&CK index."""
     tid = str(technique_id or "").strip().upper()
     if not tid:
         raise ValueError("technique_id is required")
-    rec = lookup_stix_technique(tid)
+    catalogue = get_attack_catalogue()
+    rec = catalogue.get(tid)
     if rec is None:
         raise LookupError(f"ATT&CK technique not found in local catalogue: {tid}")
-    catalogue = get_attack_catalogue()
     return {
         "technique": {
-            "technique_id": rec["technique_id"],
-            "name": rec["name"],
-            "tactics": list(rec["tactics"]),
-            "catalogue_version": rec.get("catalogue_version") or catalogue.version,
+            "technique_id": rec.technique_id,
+            "name": rec.name,
+            "tactics": list(rec.tactics),
+            "description": rec.description,
+            "url": rec.url,
+            "catalogue_version": catalogue.version,
         }
     }
 

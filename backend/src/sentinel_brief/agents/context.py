@@ -119,6 +119,14 @@ def pack_active_context(
                 }
                 for g in incident.gaps
             ],
+            "exfiltration": (
+                {
+                    "status": incident.exfiltration.status.value,
+                    "reason": incident.exfiltration.reason,
+                }
+                if incident.exfiltration
+                else None
+            ),
             "techniques": techniques,
         },
         "allowed_citations": sorted(

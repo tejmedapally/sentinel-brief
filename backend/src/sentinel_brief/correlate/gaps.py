@@ -6,8 +6,8 @@ from collections.abc import Sequence
 from typing import Any
 
 from sentinel_brief.attack.data_components import detect_phase_data_gaps
-from sentinel_brief.attack.patterns import event_capability
-from sentinel_brief.correlate.entities import field_text, ip_is_internal, parse_networks
+from sentinel_brief.correlate.entities import field_text, parse_networks
+from sentinel_brief.correlate.exfiltration import is_external_upload, matching_egress
 from sentinel_brief.models import (
     CoverageGap,
     EvidenceEvent,
@@ -134,31 +134,13 @@ def detect_coverage_gaps(
             )
         )
 
-    external_uploads = [
-        e
-        for e in chain
-        if e.event_name.lower() == "file_upload"
-        and field_text(e, "bucket_owner").lower() == "external"
-    ]
+    external_uploads = [event for event in chain if is_external_upload(event)]
     if external_uploads:
-        unmatched = []
-        for upload in external_uploads:
-            src_ip = field_text(upload, "source_ip")
-            src_host = field_text(upload, "source_host")
-            matched = False
-            for event in events:
-                if event_capability(event) != "network_flow":
-                    continue
-                same_source = (
-                    (src_ip and field_text(event, "src_ip") == src_ip)
-                    or (src_host and field_text(event, "src_host") == src_host)
-                )
-                dst_ip = field_text(event, "dst_ip")
-                if same_source and dst_ip and not ip_is_internal(dst_ip, networks):
-                    matched = True
-                    break
-            if not matched:
-                unmatched.append(upload)
+        unmatched = [
+            upload
+            for upload in external_uploads
+            if matching_egress(upload, events, networks) is None
+        ]
         if unmatched:
             hosts = sorted(
                 {

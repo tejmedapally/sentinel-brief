@@ -57,8 +57,7 @@ Claude/agent systems.
 ### Solution design
 
 - Keep deterministic work (ingest, parse, NetworkX correlate, Sigma match, verify, catalogue
-  lookup) separate from model work (bounded STIX-assisted ATT&CK proposals, dossier narrative,
-  chat answers).
+  lookup) separate from model work (dossier summary and descriptions, chat answers).
 - Use a small orchestrator plus named subagents; grant each agent only the tools it needs.
 - Record material tradeoffs as ADRs (`docs/adr/` or the feature plan).
 - Keep deployment (Lambda + LangGraph + Bedrock) consistent with data-handling and cost constraints.

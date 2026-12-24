@@ -131,6 +131,47 @@ paths:
                 $ref: "#/components/schemas/InvestigationState"
         "400":
           description: Invalid investigation request
+  /investigations/events:
+    get:
+      summary: List every event in the pack, marked the same way the summary counts them
+      tags: [investigations]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: pack_name, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: Events in time order, with linked, flagged and clear counts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, counts]
+                properties:
+                  events: { type: array, items: { type: object } }
+                  counts: { type: object }
+  /investigations/events/{event_id}:
+    get:
+      summary: Look up any event in the pack, with its place in the active incident
+      tags: [investigations]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: event_id, in: path, required: true, schema: { type: string } }
+        - { name: pack_name, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: Event detail, incident membership and detector results
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [event, in_incident, phase, detections]
+                properties:
+                  event: { type: object }
+                  in_incident: { type: boolean }
+                  phase: { type: string, nullable: true }
+                  detections: { type: array, items: { type: object } }
+        "404":
+          description: Event is not in the pack
   /investigations/citations/resolve:
     post:
       summary: Resolve a citation reference to its underlying EvidenceEvent

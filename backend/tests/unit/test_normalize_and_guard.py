@@ -179,6 +179,9 @@ def test_investigation_build_emits_split_nodes_and_verified_dossier() -> None:
     assert nodes == [
         "ingest_sanitize",
         "parse_normalize",
+        "detect_custom",
+        "detect_outliers",
+        "detect_sigmahq",
         "correlate",
         "blast_gaps",
         "enrich_attack",

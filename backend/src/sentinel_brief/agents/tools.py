@@ -55,7 +55,7 @@ def tool_get_event(event_id: str) -> str:
 
 @tool("lookup_attack_technique")
 def tool_lookup_attack_technique(technique_id: str) -> str:
-    """Look up a MITRE ATT&CK technique (e.g. T1059.001) in the local STIX catalogue."""
+    """Look up a MITRE ATT&CK technique (e.g. T1059.001) in the local ATT&CK index, with tactics and a short description."""
     try:
         return _dumps(mcp_tools.lookup_attack_technique(technique_id=technique_id))
     except (LookupError, ValueError) as exc:

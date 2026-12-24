@@ -1,0 +1,96 @@
+{
+  "repository": "https://github.com/SigmaHQ/sigma",
+  "commit": "7e5653f48a85fd2e12f79f2ead7451776e49dce0",
+  "license": "Detection Rule License (DRL) 1.1 — https://github.com/SigmaHQ/Detection-Rule-License",
+  "selection": "Hand-picked rules at medium level or above for Windows and Active Directory intrusions, grouped by tactic. Files are copied unchanged. Most do not fire on the sample pack; they are here so other packs are covered.",
+  "rules": {
+    "execution": [
+      "rules/windows/process_creation/proc_creation_win_office_susp_child_processes.yml",
+      "rules/windows/process_creation/proc_creation_win_office_outlook_susp_child_processes.yml",
+      "rules/windows/process_creation/proc_creation_win_office_onenote_embedded_script_execution.yml",
+      "rules/windows/process_creation/proc_creation_win_powershell_encode.yml",
+      "rules/windows/process_creation/proc_creation_win_powershell_base64_encoded_cmd.yml",
+      "rules/windows/process_creation/proc_creation_win_powershell_base64_encoded_cmd_patterns.yml",
+      "rules/windows/process_creation/proc_creation_win_powershell_base64_iex.yml",
+      "rules/windows/process_creation/proc_creation_win_powershell_frombase64string.yml",
+      "rules/windows/process_creation/proc_creation_win_powershell_download_iex.yml",
+      "rules/windows/process_creation/proc_creation_win_powershell_susp_download_patterns.yml",
+      "rules/windows/process_creation/proc_creation_win_powershell_iex_patterns.yml",
+      "rules/windows/process_creation/proc_creation_win_powershell_susp_parameter_variation.yml",
+      "rules/windows/process_creation/proc_creation_win_wmiprvse_susp_child_processes.yml",
+      "rules/windows/process_creation/proc_creation_win_wscript_cscript_mshta_dropper.yml"
+    ],
+    "credential_access": [
+      "rules/windows/process_creation/proc_creation_win_susp_lsass_dmp_cli_keywords.yml",
+      "rules/windows/process_creation/proc_creation_win_sysinternals_procdump_lsass.yml",
+      "rules/windows/process_creation/proc_creation_win_hktl_mimikatz_command_line.yml",
+      "rules/windows/process_creation/proc_creation_win_hktl_pypykatz.yml",
+      "rules/windows/process_creation/proc_creation_win_lsass_process_clone.yml",
+      "rules/windows/process_creation/proc_creation_win_susp_ntds.yml",
+      "rules/windows/process_creation/proc_creation_win_powershell_sam_access.yml",
+      "rules/windows/process_access/proc_access_win_lsass_dump_keyword_image.yml",
+      "rules/windows/process_access/proc_access_win_lsass_remote_access_trough_winrm.yml",
+      "rules/windows/process_access/proc_access_win_lsass_whitelisted_process_names.yml",
+      "rules/windows/process_access/proc_access_win_hktl_generic_access.yml",
+      "rules/windows/file/file_event/file_event_win_lsass_default_dump_file_names.yml",
+      "rules/windows/file/file_event/file_event_win_cred_dump_tools_dropped_files.yml",
+      "rules/windows/file/file_event/file_event_win_taskmgr_lsass_dump.yml",
+      "rules/windows/file/file_event/file_event_win_sam_dump.yml",
+      "rules/windows/file/file_event/file_event_win_ntds_exfil_tools.yml"
+    ],
+    "discovery": [
+      "rules/windows/process_creation/proc_creation_win_net_groups_and_accounts_recon.yml",
+      "rules/windows/process_creation/proc_creation_win_pua_adfind_susp_usage.yml",
+      "rules/windows/process_creation/proc_creation_win_nslookup_domain_discovery.yml",
+      "rules/windows/process_creation/proc_creation_win_susp_network_scan_loop.yml",
+      "rules/windows/file/file_event/file_event_win_bloodhound_collection.yml"
+    ],
+    "lateral_movement": [
+      "rules/windows/builtin/system/service_control_manager/win_system_service_install_sysinternals_psexec.yml",
+      "rules/windows/builtin/system/service_control_manager/win_system_service_install_paexec.yml",
+      "rules/windows/builtin/system/service_control_manager/win_system_service_install_remcom.yml",
+      "rules/windows/builtin/system/service_control_manager/win_system_service_install_csexecsvc.yml",
+      "rules/windows/builtin/system/service_control_manager/win_system_hack_smbexec.yml",
+      "rules/windows/process_creation/proc_creation_win_hktl_crackmapexec_execution.yml",
+      "rules/windows/process_creation/proc_creation_win_hktl_evil_winrm.yml",
+      "rules/windows/process_creation/proc_creation_win_mmc_mmc20_lateral_movement.yml",
+      "rules/windows/process_creation/proc_creation_win_susp_redirect_local_admin_share.yml",
+      "rules/windows/process_creation/proc_creation_win_winrm_remote_powershell_session_process.yml"
+    ],
+    "initial_access": [
+      "rules/windows/builtin/security/account_management/win_security_successful_external_remote_rdp_login.yml",
+      "rules/windows/builtin/security/account_management/win_security_successful_external_remote_smb_login.yml",
+      "rules/windows/builtin/security/account_management/win_security_susp_failed_logon_source.yml"
+    ],
+    "persistence": [
+      "rules/windows/process_creation/proc_creation_win_schtasks_creation_temp_folder.yml",
+      "rules/windows/process_creation/proc_creation_win_schtasks_susp_pattern.yml",
+      "rules/windows/process_creation/proc_creation_win_schtasks_system.yml",
+      "rules/windows/process_creation/proc_creation_win_susp_service_creation.yml",
+      "rules/windows/process_creation/proc_creation_win_sc_service_path_modification.yml",
+      "rules/windows/builtin/system/service_control_manager/win_system_service_install_susp.yml",
+      "rules/windows/builtin/system/service_control_manager/win_system_service_install_hacktools.yml",
+      "rules/windows/builtin/system/service_control_manager/win_system_susp_service_installation_folder.yml",
+      "rules/windows/builtin/system/service_control_manager/win_system_cobaltstrike_service_installs.yml",
+      "rules/windows/file/file_event/file_event_win_susp_startup_folder_persistence.yml"
+    ],
+    "defense_evasion": [
+      "rules/windows/process_creation/proc_creation_win_mshta_inline_vbscript.yml",
+      "rules/windows/process_creation/proc_creation_win_regsvr32_susp_child_process.yml",
+      "rules/windows/process_creation/proc_creation_win_rundll32_without_parameters.yml",
+      "rules/windows/process_creation/proc_creation_win_powershell_shadowcopy_deletion.yml",
+      "rules/windows/file/file_delete/file_delete_win_delete_event_log_files.yml",
+      "rules/windows/file/file_delete/file_delete_win_delete_powershell_command_history.yml",
+      "rules/windows/file/file_delete/file_delete_win_delete_prefetch.yml",
+      "rules/windows/file/file_delete/file_delete_win_sysinternals_sdelete_file_deletion.yml"
+    ],
+    "collection_and_exfiltration": [
+      "rules/windows/process_creation/proc_creation_win_rar_compression_with_password.yml",
+      "rules/windows/process_creation/proc_creation_win_winzip_password_compression.yml",
+      "rules/windows/process_creation/proc_creation_win_powershell_zip_compress.yml",
+      "rules/windows/process_creation/proc_creation_win_susp_data_exfiltration_via_cli.yml",
+      "rules/windows/process_creation/proc_creation_win_dns_exfiltration_tools_execution.yml",
+      "rules/windows/file/file_event/file_event_win_rclone_config_files.yml"
+    ]
+  }
+}
